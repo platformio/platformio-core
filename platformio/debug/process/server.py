@@ -143,7 +143,12 @@ class DebugServerProcess(DebugBaseProcess):
         self._std_buffer["out"] = self._std_buffer["out"][-1 * self.STD_BUFFER_SIZE :]
 
     def stderr_data_received(self, data):
-        super().stderr_data_received(data)
+        if is_gdbmi_mode():
+            message = data.decode(self._std_encoding, "replace")
+            record = escape_gdbmi_stream("&", message)
+            super().stdout_data_received(record.encode(self._std_encoding, "replace"))
+        else:
+            super().stderr_data_received(data)
         self._std_buffer["err"] += data
         self._check_ready_by_pattern(self._std_buffer["err"])
         self._std_buffer["err"] = self._std_buffer["err"][-1 * self.STD_BUFFER_SIZE :]

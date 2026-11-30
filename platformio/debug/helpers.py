@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import os
-import re
 import sys
 import time
 from hashlib import sha1
@@ -51,8 +50,9 @@ def escape_gdbmi_stream(prefix, stream):
     if not stream:
         return b"" if bytes_stream else ""
 
-    stream = re.sub(r"\\+", "\\\\\\\\", stream)
+    stream = stream.replace("\\", "\\\\")
     stream = stream.replace('"', '\\"')
+    stream = stream.replace("\r", "\\r")
     stream = stream.replace("\n", "\\n")
     stream = '%s"%s"' % (prefix, stream)
     stream += "\n"
