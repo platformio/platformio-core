@@ -15,6 +15,7 @@
 # pylint: disable=unused-argument,protected-access
 
 import socket
+import subprocess
 import sys
 
 import pytest
@@ -29,6 +30,33 @@ def test_platformio_cli():
     assert result["returncode"] == 0
     # pylint: disable=unsupported-membership-test
     assert "Usage: pio [OPTIONS] COMMAND [ARGS]..." in result["out"]
+
+
+def test_exec_command_missing_executable_does_not_hang():
+    # When the executable cannot be started, Popen raises before the child
+    # exists. The async pipe reader threads must still be stopped, otherwise
+    # they block on read() forever and keep the interpreter alive.
+    code = """
+from platformio import proc
+
+out_pipe = proc.LineBufferedAsyncPipe(lambda line: None)
+err_pipe = proc.LineBufferedAsyncPipe(lambda line: None)
+try:
+    proc.exec_command(
+        ["platformio-missing-analyzer-for-tests"],
+        stdout=out_pipe,
+        stderr=err_pipe,
+    )
+except FileNotFoundError:
+    pass
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
 
 
 @pytest.mark.registry
