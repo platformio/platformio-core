@@ -106,6 +106,15 @@ class LineBufferedAsyncPipe(AsyncPipeBase):
         self._pipe_reader.close()
 
 
+def _close_async_pipes(kwargs):
+    closed = set()
+    for stream in ("stdout", "stderr"):
+        pipe = kwargs.get(stream)
+        if isinstance(pipe, AsyncPipeBase) and id(pipe) not in closed:
+            closed.add(id(pipe))
+            pipe.close()
+
+
 def exec_command(*args, **kwargs):
     result = {"out": None, "err": None, "returncode": None}
 
@@ -113,7 +122,17 @@ def exec_command(*args, **kwargs):
     default.update(kwargs)
     kwargs = default
 
-    with subprocess.Popen(*args, **kwargs) as p:
+    try:
+        process = subprocess.Popen(*args, **kwargs)
+    except BaseException:
+        # The process could not be started, e.g. the executable is missing.
+        # Close the async pipes here so their reader threads stop waiting
+        # for output; otherwise they block forever and keep the interpreter
+        # alive (see https://github.com/platformio/platformio-core/issues/5554).
+        _close_async_pipes(kwargs)
+        raise
+
+    with process as p:
         try:
             result["out"], result["err"] = p.communicate()
             result["returncode"] = p.returncode
