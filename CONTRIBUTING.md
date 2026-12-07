@@ -17,6 +17,5 @@ To get started, <a href="https://cla-assistant.io/platformio/platformio-core">si
 6. Make changes to code, documentation, etc.
 7. Lint source code `make before-commit`
 8. Run the tests `make test`
-9. Build documentation `tox -e docs` (creates a directory _build under docs where you can find the html)
-10. Commit changes to your forked repository
-11. Submit a Pull Request on GitHub
+9. Commit changes to your forked repository
+10. Submit a Pull Request on GitHub
