@@ -52,7 +52,7 @@ jobs:
       - name: Integration Tests
         if: ${{ matrix.python-version == '3.14' }}
         run: |
-          uv run pytest --verbose -k "not skip_ci" tests --ignore tests/test_examples.py
+          uv run pytest --verbose tests --ignore tests/test_examples.py
 
       - name: Slack Notification
         uses: homoluctus/slatify@master

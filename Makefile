@@ -14,10 +14,10 @@ codespell:
 	uv run codespell --skip "./build,./docs/_build,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
 
 test:
-	uv run pytest --verbose -n 6 --dist=loadscope tests --ignore tests/test_examples.py
+	uv run pytest --verbose -m "not integration" -n auto --dist=loadscope tests --ignore tests/test_examples.py
 
-testcore:
-	uv run pytest --verbose -k "not skip_ci" tests --ignore tests/test_examples.py
+test-integration:
+	uv run pytest --verbose -n 6 --dist=loadscope tests --ignore tests/test_examples.py
 
 testexamples:
 	uv run python scripts/install_devplatforms.py

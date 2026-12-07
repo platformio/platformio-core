@@ -17,6 +17,8 @@
 import json
 import re
 
+import pytest
+
 from platformio.cli import PlatformioCLI
 from platformio.commands.lib import cli as cmd_lib
 from platformio.package.exception import UnknownPackageError
@@ -26,6 +28,7 @@ PlatformioCLI.leftover_args = ["--json-output"]  # hook for click
 ARDUINO_JSON_VERSION = "6.21.6"
 
 
+@pytest.mark.registry
 def test_search(clirunner, validate_cliresult):
     result = clirunner.invoke(cmd_lib, ["search", "DHT22"])
     validate_cliresult(result)
@@ -38,6 +41,7 @@ def test_search(clirunner, validate_cliresult):
     assert int(match.group(1)) > 1
 
 
+@pytest.mark.registry
 def test_global_install_registry(clirunner, validate_cliresult, isolated_pio_core):
     result = clirunner.invoke(
         cmd_lib,
@@ -72,6 +76,7 @@ def test_global_install_registry(clirunner, validate_cliresult, isolated_pio_cor
     assert set(items1) == set(items2)
 
 
+@pytest.mark.registry
 def test_global_install_archive(clirunner, validate_cliresult, isolated_pio_core):
     result = clirunner.invoke(
         cmd_lib,
@@ -108,6 +113,7 @@ def test_global_install_archive(clirunner, validate_cliresult, isolated_pio_core
     assert set(items1) >= set(items2)
 
 
+@pytest.mark.registry
 def test_global_install_repository(clirunner, validate_cliresult, isolated_pio_core):
     result = clirunner.invoke(
         cmd_lib,
@@ -134,6 +140,7 @@ def test_global_install_repository(clirunner, validate_cliresult, isolated_pio_c
     assert set(items1) >= set(items2)
 
 
+@pytest.mark.registry
 def test_install_duplicates(  # pylint: disable=unused-argument
     clirunner, validate_cliresult, without_internet
 ):
@@ -170,6 +177,7 @@ def test_install_duplicates(  # pylint: disable=unused-argument
     assert "is already installed" in result.output
 
 
+@pytest.mark.registry
 def test_global_lib_list(clirunner, validate_cliresult):
     result = clirunner.invoke(cmd_lib, ["-g", "list"])
     validate_cliresult(result)
@@ -230,6 +238,7 @@ def test_global_lib_list(clirunner, validate_cliresult):
     assert set(versions1) >= set(versions2)
 
 
+@pytest.mark.registry
 def test_global_lib_update_check(clirunner, validate_cliresult):
     result = clirunner.invoke(cmd_lib, ["-g", "update", "--dry-run", "--json-output"])
     validate_cliresult(result)
@@ -239,6 +248,7 @@ def test_global_lib_update_check(clirunner, validate_cliresult):
     ) == set(lib["name"] for lib in output)
 
 
+@pytest.mark.registry
 def test_global_lib_update(clirunner, validate_cliresult):
     # update library using package directory
     result = clirunner.invoke(
@@ -265,6 +275,7 @@ def test_global_lib_update(clirunner, validate_cliresult):
     assert isinstance(result.exception, UnknownPackageError)
 
 
+@pytest.mark.registry
 def test_global_lib_uninstall(clirunner, validate_cliresult, isolated_pio_core):
     # uninstall using package directory
     result = clirunner.invoke(cmd_lib, ["-g", "list", "--json-output"])
@@ -313,6 +324,7 @@ def test_global_lib_uninstall(clirunner, validate_cliresult, isolated_pio_core):
     assert isinstance(result.exception, UnknownPackageError)
 
 
+@pytest.mark.registry
 def test_lib_show(clirunner, validate_cliresult):
     result = clirunner.invoke(cmd_lib, ["show", "64"])
     validate_cliresult(result)
@@ -329,6 +341,7 @@ def test_lib_builtin(clirunner, validate_cliresult):
     validate_cliresult(result)
 
 
+@pytest.mark.registry
 def test_lib_stats(clirunner, validate_cliresult):
     result = clirunner.invoke(cmd_lib, ["stats", "--json-output"])
     validate_cliresult(result)

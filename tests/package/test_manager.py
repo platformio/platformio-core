@@ -194,6 +194,7 @@ version = 5.2.7
     ]
 
 
+@pytest.mark.registry
 def test_install_from_registry(isolated_pio_core, tmpdir_factory):
     # Libraries
     lm = LibraryPackageManager(str(tmpdir_factory.mktemp("lib-storage")))
@@ -234,6 +235,7 @@ def test_install_from_registry(isolated_pio_core, tmpdir_factory):
         tm.install("owner/unknown-package-tool")
 
 
+@pytest.mark.registry
 def test_install_lib_depndencies(isolated_pio_core, tmpdir_factory):
     tmp_dir = tmpdir_factory.mktemp("tmp")
 
@@ -268,6 +270,7 @@ def test_install_lib_depndencies(isolated_pio_core, tmpdir_factory):
     )
 
 
+@pytest.mark.registry
 def test_install_force(isolated_pio_core, tmpdir_factory):
     lm = LibraryPackageManager(str(tmpdir_factory.mktemp("lib-storage")))
     lm.set_log_level(logging.ERROR)
@@ -487,6 +490,7 @@ def test_get_installed(isolated_pio_core, tmpdir_factory):
     assert str(pm.get_package("check-system").metadata.version) == "3.0.0"
 
 
+@pytest.mark.registry
 def test_uninstall(isolated_pio_core, tmpdir_factory):
     tmp_dir = tmpdir_factory.mktemp("tmp")
     storage_dir = tmpdir_factory.mktemp("storage")
@@ -535,6 +539,7 @@ def test_uninstall(isolated_pio_core, tmpdir_factory):
     assert not lm.get_installed()
 
 
+@pytest.mark.registry
 def test_registry(isolated_pio_core):
     lm = LibraryPackageManager()
     lm.set_log_level(logging.ERROR)
@@ -562,6 +567,7 @@ def test_registry(isolated_pio_core):
         lm.fetch_registry_package(PackageSpec(name="/non-existing-package/"))
 
 
+@pytest.mark.registry
 def test_update_with_metadata(isolated_pio_core, tmpdir_factory):
     storage_dir = tmpdir_factory.mktemp("storage")
     lm = LibraryPackageManager(str(storage_dir))
@@ -600,6 +606,7 @@ def test_update_with_metadata(isolated_pio_core, tmpdir_factory):
     assert pkg.metadata.version == outdated.latest
 
 
+@pytest.mark.registry
 def test_update_without_metadata(isolated_pio_core, tmpdir_factory):
     storage_dir = tmpdir_factory.mktemp("storage")
     storage_dir.join("legacy-package").mkdir().join("library.json").write(

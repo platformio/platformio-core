@@ -25,20 +25,23 @@ from platformio.account.cli import cli as cmd_account
 from platformio.account.org.cli import cli as cmd_org
 from platformio.account.team.cli import cli as cmd_team
 
-pytestmark = pytest.mark.skipif(
-    not all(
-        os.environ.get(name)
-        for name in (
-            "TEST_EMAIL_LOGIN",
-            "TEST_EMAIL_PASSWORD",
-            "TEST_EMAIL_IMAP_SERVER",
-        )
+pytestmark = [
+    pytest.mark.accounts,
+    pytest.mark.skipif(
+        not all(
+            os.environ.get(name)
+            for name in (
+                "TEST_EMAIL_LOGIN",
+                "TEST_EMAIL_PASSWORD",
+                "TEST_EMAIL_IMAP_SERVER",
+            )
+        ),
+        reason=(
+            "requires TEST_EMAIL_LOGIN, TEST_EMAIL_PASSWORD, "
+            "and TEST_EMAIL_IMAP_SERVER environment variables"
+        ),
     ),
-    reason=(
-        "requires TEST_EMAIL_LOGIN, TEST_EMAIL_PASSWORD, "
-        "and TEST_EMAIL_IMAP_SERVER environment variables"
-    ),
-)
+]
 
 USER_NAME = "test-piocore-%s" % str(random.randint(0, 100000))
 USER_EMAIL = os.environ.get("TEST_EMAIL_LOGIN", "").replace("@", f"+{USER_NAME}@")

@@ -121,6 +121,7 @@ profile = "black"
 known_third_party = ["OpenSSL", "SCons", "jsonrpc", "twisted", "zope"]
 
 [tool.pytest.ini_options]
+addopts = ["--strict-markers"]
 filterwarnings = [
     "error",
     # Bottle

@@ -12,7 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
+
 from platformio.package.commands.search import package_search_cmd
+
+pytestmark = pytest.mark.registry
 
 
 def test_empty_query(clirunner, validate_cliresult):
