@@ -16,6 +16,8 @@
 
 import os
 
+import pytest
+
 from platformio import fs
 from platformio.dependencies import get_core_dependencies
 from platformio.package.commands.install import package_install_cmd
@@ -26,6 +28,9 @@ from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
 from platformio.package.meta import PackageSpec
 from platformio.project.config import ProjectConfig
+
+pytestmark = pytest.mark.registry
+
 
 DALLASTEMPERATURE_LATEST_VERSION = "3.11.0"
 
@@ -53,6 +58,7 @@ def pkgs_to_specs(pkgs):
     ]
 
 
+@pytest.mark.integration
 def test_global_packages(
     clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
 ):
@@ -148,6 +154,7 @@ def test_global_packages(
     assert isinstance(result.exception, UnknownPackageError)
 
 
+@pytest.mark.integration
 def test_project(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -289,6 +296,7 @@ def test_custom_project_libraries(
         assert isinstance(result.exception, UnknownPackageError)
 
 
+@pytest.mark.integration
 def test_custom_project_tools(
     clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
 ):

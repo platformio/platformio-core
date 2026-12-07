@@ -15,7 +15,12 @@
 from os import listdir
 from os.path import dirname, isdir, join, normpath
 
+import pytest
+
 from platformio.commands.ci import cli as cmd_ci
+
+# every test builds Arduino sketches for "uno"
+pytestmark = [pytest.mark.integration, pytest.mark.registry]
 
 EXAMPLES_DIR = normpath(join(dirname(__file__), "examples"))
 

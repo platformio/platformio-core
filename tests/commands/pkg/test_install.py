@@ -28,6 +28,9 @@ from platformio.package.manager.tool import ToolPackageManager
 from platformio.package.meta import PackageSpec
 from platformio.project.config import ProjectConfig
 
+pytestmark = pytest.mark.registry
+
+
 PROJECT_CONFIG_TPL = """
 [env]
 platform = platformio/atmelavr@^3.4.0
@@ -51,6 +54,7 @@ def pkgs_to_specs(pkgs):
     ]
 
 
+@pytest.mark.integration
 def test_global_packages(
     clirunner,
     validate_cliresult,
@@ -153,6 +157,7 @@ def test_skip_dependencies(
         assert len(ToolPackageManager().get_installed()) == 1  # SCons
 
 
+@pytest.mark.integration
 def test_baremetal_project(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -184,6 +189,7 @@ def test_baremetal_project(
         ]
 
 
+@pytest.mark.integration
 def test_project(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -289,6 +295,7 @@ platform = native
         ]
 
 
+@pytest.mark.integration
 def test_remove_project_unused_libdeps(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):

@@ -30,6 +30,7 @@ def test_platformio_cli():
     assert "Usage: pio [OPTIONS] COMMAND [ARGS]..." in result["out"]
 
 
+@pytest.mark.registry
 def test_ping_internet_ips():
     for host in __check_internet_hosts__:
         requests.get("http://%s" % host, allow_redirects=False, timeout=2)
@@ -41,6 +42,7 @@ def test_api_internet_offline(without_internet, isolated_pio_core):
         regclient.fetch_json_data("get", "/v3/search")
 
 
+@pytest.mark.registry
 def test_api_cache(monkeypatch, isolated_pio_core):
     regclient = RegistryClient()
     api_kwargs = {"method": "get", "path": "/v3/search", "x_cache_valid": "10s"}

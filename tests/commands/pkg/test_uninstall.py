@@ -16,6 +16,8 @@
 
 import os
 
+import pytest
+
 from platformio import fs
 from platformio.package.commands.install import package_install_cmd
 from platformio.package.commands.uninstall import package_uninstall_cmd
@@ -24,6 +26,9 @@ from platformio.package.manager.library import LibraryPackageManager
 from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
 from platformio.project.config import ProjectConfig
+
+pytestmark = pytest.mark.registry
+
 
 PROJECT_CONFIG_TPL = """
 [env]
@@ -43,6 +48,7 @@ def pkgs_to_names(pkgs):
     return [pkg.metadata.name for pkg in pkgs]
 
 
+@pytest.mark.integration
 def test_global_packages(
     clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
 ):
@@ -189,6 +195,7 @@ def test_global_packages(
     assert not pkgs_to_names(ToolPackageManager().get_installed())
 
 
+@pytest.mark.integration
 def test_project(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -380,6 +387,7 @@ def test_custom_project_tools(
         assert isinstance(result.exception, UnknownPackageError)
 
 
+@pytest.mark.integration
 def test_custom_project_platforms(
     clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
 ):

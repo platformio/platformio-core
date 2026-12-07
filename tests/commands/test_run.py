@@ -14,7 +14,11 @@
 
 from pathlib import Path
 
+import pytest
+
 from platformio.run.cli import cli as cmd_run
+
+pytestmark = pytest.mark.registry
 
 
 def test_generic_build(clirunner, validate_cliresult, tmpdir):

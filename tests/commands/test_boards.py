@@ -14,8 +14,12 @@
 
 import json
 
+import pytest
+
 from platformio.commands.boards import cli as cmd_boards
 from platformio.commands.platform import platform_search as cmd_platform_search
+
+pytestmark = pytest.mark.registry
 
 
 def test_board_json_output(clirunner, validate_cliresult):

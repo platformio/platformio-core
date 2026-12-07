@@ -32,6 +32,7 @@ def test_pkg_not_installed(clirunner, validate_cliresult, isolated_pio_core):
         validate_cliresult(result)
 
 
+@pytest.mark.registry
 def test_pkg_specified(clirunner, validate_cliresult, isolated_pio_core):
     # with install
     result = clirunner.invoke(
@@ -45,6 +46,7 @@ def test_pkg_specified(clirunner, validate_cliresult, isolated_pio_core):
     assert "Open On-Chip Debugger" in output
 
 
+@pytest.mark.registry
 def test_unrecognized_options(clirunner, validate_cliresult, isolated_pio_core):
     # unrecognized option
     result = clirunner.invoke(
