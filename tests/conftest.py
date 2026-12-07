@@ -28,6 +28,9 @@ from platformio.registry.client import RegistryClient
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "skip_ci: mark a test that will not run in CI")
+    # keep test runs out of usage statistics; the environment variable also
+    # reaches the `pio` processes that tests spawn
+    os.environ["PLATFORMIO_SETTING_ENABLE_TELEMETRY"] = "No"
 
 
 @pytest.fixture(scope="session")

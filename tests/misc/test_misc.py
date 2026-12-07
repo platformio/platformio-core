@@ -14,10 +14,12 @@
 
 # pylint: disable=unused-argument
 
+import sys
+
 import pytest
 import requests
 
-from platformio import __check_internet_hosts__, http, proc
+from platformio import __check_internet_hosts__, app, http, proc
 from platformio.registry.client import RegistryClient
 
 
@@ -46,3 +48,17 @@ def test_api_cache(monkeypatch, isolated_pio_core):
     assert result and "total" in result
     monkeypatch.setattr(http, "_internet_on", lambda: False)
     assert regclient.fetch_json_data(**api_kwargs) == result
+
+
+def test_telemetry_disabled():
+    # the suite must not report usage to the production collector,
+    # neither from the test process nor from the `pio` processes it spawns
+    assert app.get_setting("enable_telemetry") is False
+    result = proc.exec_command(
+        [
+            sys.executable,
+            "-c",
+            "from platformio import app; print(app.get_setting('enable_telemetry'))",
+        ]
+    )
+    assert result["out"].strip() == "False", result
