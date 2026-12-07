@@ -69,7 +69,7 @@ class HTTPSession(requests.Session):
                 else urljoin(self._x_base_url, url)
             ),
             *args,
-            **kwargs
+            **kwargs,
         )
 
 

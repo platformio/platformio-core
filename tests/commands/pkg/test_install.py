@@ -17,6 +17,7 @@
 import os
 
 import pytest
+import semantic_version
 
 from platformio import fs
 from platformio.dependencies import get_core_dependencies
@@ -438,10 +439,12 @@ def test_custom_project_libraries(
         lm = LibraryPackageManager(
             os.path.join(config.get("platformio", "libdeps_dir"), "devkit")
         )
-        assert pkgs_to_specs(lm.get_installed()) == [
-            PackageSpec("ArduinoJson@5.13.4"),
-            PackageSpec("Nanopb@0.4.92"),
-        ]
+        pkgs = lm.get_installed()
+        assert len(pkgs) == 2
+        assert pkgs_to_specs(pkgs[:1]) == [PackageSpec("ArduinoJson@5.13.4")]
+        # the latest Nanopb release, which changes over time
+        assert pkgs[1].metadata.name == "Nanopb"
+        assert semantic_version.SimpleSpec("^0.4.6").match(pkgs[1].metadata.version)
         assert config.get("env:devkit", "lib_deps") == [
             "bblanchon/ArduinoJson@^5",
         ]
