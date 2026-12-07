@@ -21,10 +21,10 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install tox build
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.14"
 
       - name: Deployment Tests
         env:
@@ -32,10 +32,10 @@ jobs:
           TEST_EMAIL_PASSWORD: ${{ secrets.TEST_EMAIL_PASSWORD }}
           TEST_EMAIL_IMAP_SERVER: ${{ secrets.TEST_EMAIL_IMAP_SERVER }}
         run: |
-          tox -e testcore
+          uv run pytest --verbose -k "not skip_ci" tests --ignore tests/test_examples.py
 
       - name: Build Python distributions
-        run:  python -m build
+        run: uv build
 
       - name: Publish package to PyPI
         if: ${{ github.ref == 'refs/heads/master' }}

@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from platformio.compat import is_proxy_set
-
 
 def get_core_dependencies():
     return {
@@ -23,42 +21,3 @@ def get_core_dependencies():
         "tool-cppcheck": "~1.21100.0",
         "tool-clangtidy": "~1.150005.0",
     }
-
-
-def get_pip_dependencies():
-    core = [
-        "pip",
-        "bottle == 0.13.*",
-        "click >=8.0.4, <8.6, !=8.3",  # click 9.0 removes 'protected_args' attribute
-        "colorama",
-        "marshmallow >=3, <5",
-        "pyelftools >=0.27, <1",
-        "pyserial == 3.5.*",  # keep in sync "device/monitor/terminal.py"
-        "requests%s == 2.*" % ("[socks]" if is_proxy_set(socks=True) else ""),
-        "semantic_version == 2.10.*",
-        "tabulate == 0.*",
-    ]
-
-    home = [
-        # PIO Home requirements
-        "ajsonrpc == 1.2.*",
-        "starlette < 2",
-        "uvicorn < 1",
-        "wsproto == 1.*",
-    ]
-
-    extra = []
-    # issue 4614: urllib3 v2.0 only supports OpenSSL 1.1.1+
-    try:
-        import ssl  # pylint: disable=import-outside-toplevel
-
-        if ssl.OPENSSL_VERSION.startswith("OpenSSL ") and ssl.OPENSSL_VERSION_INFO < (
-            1,
-            1,
-            1,
-        ):
-            extra.append("urllib3<2")
-    except ImportError:
-        pass
-
-    return core + home + extra

@@ -31,7 +31,7 @@ class SerialPortAsyncCmd(protocol.Protocol, AsyncCommandBase):
                 "parity": self.options["parity"],
                 "rtscts": 1 if self.options["rtscts"] else 0,
                 "xonxoff": 1 if self.options["xonxoff"] else 0,
-            }
+            },
         )
 
     def connectionMade(self):
