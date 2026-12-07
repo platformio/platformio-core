@@ -159,7 +159,7 @@ extra_scripts = pre:extra.py
 
     tmpdir.join("extra.py").write("""
 Import("env")
-env.Append(CPPPATH="%s")
+env.Append(CPPPATH=%r)
 env.Append(CPPDEFINES="TMP_MACRO_1")
 env.Append(CPPDEFINES=["TMP_MACRO_2"])
 env.Append(CPPDEFINES=[("TMP_MACRO_3", 13)])
