@@ -28,6 +28,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Improved `pio upgrade <https://docs.platformio.org/en/latest/core/userguide/cmd_upgrade.html>`__ to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented ``--only-dependencies`` option was removed)
 * Declared the package metadata and Python dependencies in ``pyproject.toml`` and moved the development workflow from ``tox`` to `uv <https://docs.astral.sh/uv/>`__
 * Fixed an issue where undefine flags with spaces (e.g., ``-U MACRO``) in ``build_flags`` were parsed incorrectly, passing only a bare ``-U`` to the compiler (`issue #5237 <https://github.com/platformio/platformio-core/issues/5237>`_)
+* Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
 
 6.2.0 (2026-09-05)
 ~~~~~~~~~~~~~~~~~~

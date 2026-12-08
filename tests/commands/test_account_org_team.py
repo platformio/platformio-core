@@ -216,9 +216,7 @@ def test_account_change_password(clirunner, validate_cliresult, isolated_pio_cor
     )
     validate_cliresult(result)
     assert "Password successfully changed!" in result.output
-
-    result = clirunner.invoke(cmd_account, ["logout"])
-    validate_cliresult(result)
+    assert "Please re-login." in result.output
 
     result = clirunner.invoke(
         cmd_account,
@@ -235,6 +233,12 @@ def test_account_change_password(clirunner, validate_cliresult, isolated_pio_cor
             "--new-password",
             USER_PASSWORD,
         ],
+    )
+    validate_cliresult(result)
+
+    result = clirunner.invoke(
+        cmd_account,
+        ["login", "-u", USER_NAME, "-p", USER_PASSWORD],
     )
     validate_cliresult(result)
 

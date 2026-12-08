@@ -135,12 +135,15 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
         return True
 
     def change_password(self, old_password, new_password):
-        return self.fetch_json_data(
+        result = self.fetch_json_data(
             "post",
             "/v1/password",
             data={"old_password": old_password, "new_password": new_password},
             x_with_authorization=True,
         )
+        # the server ends all the sessions, this one included
+        self.delete_local_session()
+        return result
 
     def registration(
         self, username, email, password, firstname, lastname
