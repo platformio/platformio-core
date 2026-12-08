@@ -24,3 +24,4 @@ def account_password_cmd(old_password, new_password):
     client = AccountClient()
     client.change_password(old_password, new_password)
     click.secho("Password successfully changed!", fg="green")
+    click.secho("Please re-login.", fg="yellow")
