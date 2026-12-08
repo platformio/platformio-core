@@ -30,6 +30,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Fixed an issue where undefine flags with spaces (e.g., ``-U MACRO``) in ``build_flags`` were parsed incorrectly, passing only a bare ``-U`` to the compiler (`issue #5237 <https://github.com/platformio/platformio-core/issues/5237>`_)
 * Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
 * Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
+* Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
 
 6.2.0 (2026-09-05)
 ~~~~~~~~~~~~~~~~~~
