@@ -99,6 +99,12 @@ def session_pio_core(request, tmpdir_factory):
     # Tests without their own core share this one. It lives under the
     # basetemp, which is per pytest-xdist worker, so workers never share
     # packages or their locks, and nothing is installed into ~/.platformio.
+    # An explicitly set PLATFORMIO_CORE_DIR wins: CI sets a short one on
+    # Windows, where paths under the basetemp exceed MAX_PATH for git and
+    # toolchains, and the Examples workflow installs dev-platforms into it.
+    core_dir = os.environ.get("PLATFORMIO_CORE_DIR")
+    if core_dir:
+        return core_dir
     return _isolated_pio_core(request, tmpdir_factory)
 
 
