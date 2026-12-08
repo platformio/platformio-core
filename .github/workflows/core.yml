@@ -73,11 +73,11 @@ jobs:
           uv run pytest --verbose tests --ignore tests/test_examples.py
 
       - name: Slack Notification
-        uses: homoluctus/slatify@master
-        if: failure()
+        uses: homoluctus/slatify@cd4b4a1158cfb3e26fe1ee35c1cd4f0247dfbf96
+        if: failure() && github.event_name == 'push'
         with:
           type: ${{ job.status }}
           job_name: '*Core*'
           commit: true
           url: ${{ secrets.SLACK_BUILD_WEBHOOK }}
-          token: ${{ secrets.SLACK_GITHUB_TOKEN }}
+          token: ${{ github.token }}

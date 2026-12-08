@@ -23,14 +23,14 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 ~~~~~~~~~~~~~~~~~~
 
 * Added support for the `Neovim <https://docs.platformio.org/en/latest/integration/ide/neovim.html>`__ text editor
-* Preserved custom formatting, comments, and settings in ``.vscode/extensions.json`` during project IDE initialization instead of unconditionally overwriting the file (`issue #5473 <https://github.com/platformio/platformio-core/issues/5473>`_)
-* Fixed path parsing in `pio ci <https://docs.platformio.org/en/latest/core/userguide/cmd_ci.html>`__ on Windows by using OS-native path separators for the ``PLATFORMIO_CI_SRC`` environment variable (`pull #5514 <https://github.com/platformio/platformio-core/pull/5514>`_)
 * Improved `pio upgrade <https://docs.platformio.org/en/latest/core/userguide/cmd_upgrade.html>`__ to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented ``--only-dependencies`` option was removed)
+* Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
+* Preserved custom formatting, comments, and settings in ``.vscode/extensions.json`` during project IDE initialization instead of unconditionally overwriting the file (`issue #5473 <https://github.com/platformio/platformio-core/issues/5473>`_)
+* Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
 * Declared the package metadata and Python dependencies in ``pyproject.toml`` and moved the development workflow from ``tox`` to `uv <https://docs.astral.sh/uv/>`__
+* Fixed path parsing in `pio ci <https://docs.platformio.org/en/latest/core/userguide/cmd_ci.html>`__ on Windows by using OS-native path separators for the ``PLATFORMIO_CI_SRC`` environment variable (`pull #5514 <https://github.com/platformio/platformio-core/pull/5514>`_)
 * Fixed an issue where undefine flags with spaces (e.g., ``-U MACRO``) in ``build_flags`` were parsed incorrectly, passing only a bare ``-U`` to the compiler (`issue #5237 <https://github.com/platformio/platformio-core/issues/5237>`_)
 * Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
-* Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
-* Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
 * Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
 
 6.2.0 (2026-09-05)
