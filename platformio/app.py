@@ -308,6 +308,9 @@ def get_user_agent():
         data.append("Caller/%s" % get_session_var("caller_id"))
     if os.getenv("PLATFORMIO_IDE"):
         data.append("IDE/%s" % os.getenv("PLATFORMIO_IDE"))
+    ai_agent = proc.get_ai_agent()
+    if ai_agent:
+        data.append("Agent/%s" % ai_agent)
     data.append("Python/%s" % platform.python_version())
     data.append("Platform/%s" % platform.platform())
     if not get_setting("enable_telemetry"):

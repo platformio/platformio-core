@@ -13,10 +13,12 @@
 # limitations under the License.
 
 import os
+import re
 import subprocess
 import sys
 from contextlib import contextmanager
 from threading import Thread
+from typing import Optional
 
 from platformio import exception
 from platformio.compat import (
@@ -171,6 +173,73 @@ def is_container():
     return any(
         marker in cgroup for marker in ("docker", "containerd", "kubepods", "libpod")
     )
+
+
+# The first match wins: an agent goes before the agents whose markers it
+# inherits or copies. A marker is "NAME" (set and non-empty) or "NAME=value"
+# (an exact match).
+AI_AGENT_MARKERS = (
+    ("cowork", ("CLAUDE_CODE_IS_COWORK",)),
+    ("codebuddy", ("CODEBUDDY", "CODEBUDDY_SESSION_ID")),
+    ("grok", ("GROK_AGENT", "GROK_PLUGIN_ROOT", "GROK_PLUGIN_DATA")),
+    ("kimi", ("KIMI_PLUGIN_ROOT",)),
+    ("cursor", ("CURSOR_AGENT", "CURSOR_EXTENSION_HOST_ROLE=agent-exec")),
+    ("qwen-code", ("QWEN_CODE",)),
+    ("iflow", ("IFLOW_CLI",)),
+    ("gemini-cli", ("GEMINI_CLI",)),
+    ("roo-code", ("ROO_ACTIVE", "ROO_CODE_TASK_ID", "ROO_CLI_RUNTIME")),
+    ("cline", ("CLINE_ACTIVE", "CLINE_TASK_ID")),
+    (
+        "codex",
+        (
+            "CODEX_SANDBOX",
+            "CODEX_CI",
+            "CODEX_THREAD_ID",
+            "CODEX_SANDBOX_NETWORK_DISABLED",
+        ),
+    ),
+    ("antigravity", ("ANTIGRAVITY_AGENT", "ANTIGRAVITY_CLI_ALIAS")),
+    ("augment", ("AUGMENT_AGENT",)),
+    ("kilo-code", ("KILO", "KILO_CLIENT", "KILOCODE_VERSION")),
+    ("opencode", ("OPENCODE", "OPENCODE_CLIENT")),
+    ("goose", ("AGENT=goose", "GOOSE_TERMINAL")),
+    ("amp", ("AGENT=amp", "AMP_CURRENT_THREAD_ID")),
+    ("junie", ("JUNIE_DATA", "JUNIE_SHIM_PATH")),
+    ("pi", ("PI_CODING_AGENT",)),
+    ("claude-code", ("CLAUDECODE", "CLAUDE_CODE")),
+    (
+        "github-copilot",
+        (
+            "COPILOT_AGENT_SESSION_ID",
+            "COPILOT_AGENT_JOB_ID",
+            "COPILOT_CLI",
+            "GITHUB_COPILOT_CLI_MODE",
+        ),
+    ),
+    ("kiro", ("KIRO_AGENT_PATH",)),
+    ("openclaw", ("OPENCLAW_SHELL",)),
+    ("crush", ("CRUSH",)),
+)
+DEVIN_MARKER_FILE = "/opt/.devin"
+
+
+def _is_env_marker_set(marker: str) -> bool:
+    name, sep, value = marker.partition("=")
+    if sep:
+        return os.getenv(name) == value
+    return bool(os.getenv(name))
+
+
+def get_ai_agent() -> Optional[str]:
+    """Name of the AI coding agent that runs this process, or None"""
+    for name, markers in AI_AGENT_MARKERS:
+        if any(_is_env_marker_set(marker) for marker in markers):
+            return name
+    if os.path.exists(DEVIN_MARKER_FILE):
+        return "devin"
+    # an agent we don't know may still name itself
+    name = re.sub(r"[^A-Za-z0-9._@-]", "-", os.getenv("AI_AGENT", "").strip())[:64]
+    return name or None
 
 
 def get_pythonexe_path():
