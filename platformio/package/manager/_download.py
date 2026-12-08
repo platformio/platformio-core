@@ -18,10 +18,11 @@ import os
 import tempfile
 import time
 
-import click
+import requests
 
 from platformio import app, compat, util
 from platformio.package.download import FileDownloader
+from platformio.package.exception import PackageException
 from platformio.package.lockfile import LockFile
 
 
@@ -76,26 +77,23 @@ class PackageManagerDownloadMixin:
         try:
             with LockFile(dl_path):
                 try:
-                    fd = FileDownloader(url)
-                    fd.set_destination(tmp_path)
-                    fd.start(with_progress=with_progress, silent=silent)
-                except IOError as exc:
-                    raise_error = not silent
-                    if with_progress:
-                        try:
-                            fd = FileDownloader(url)
-                            fd.set_destination(tmp_path)
-                            fd.start(with_progress=False, silent=silent)
-                        except IOError:
-                            raise_error = True
-                    if raise_error:
-                        self.log.error(
-                            click.style(
-                                "Error: Please read https://bit.ly/package-manager-ioerror",
-                                fg="red",
-                            )
-                        )
-                        raise exc
+                    try:
+                        fd = FileDownloader(url)
+                        fd.set_destination(tmp_path)
+                        fd.start(with_progress=with_progress, silent=silent)
+                    except IOError:
+                        if not with_progress:
+                            raise
+                        # once more without the progress bar
+                        fd = FileDownloader(url)
+                        fd.set_destination(tmp_path)
+                        fd.start(with_progress=False, silent=silent)
+                except requests.exceptions.RequestException as exc:
+                    # a network failure is on the user's side, not a bug
+                    raise PackageException(
+                        "Could not download %s: %s\n"
+                        "Check the network connection and try again." % (url, exc)
+                    ) from exc
             if checksum:
                 fd.verify(checksum)
             os.close(tmp_fd)
