@@ -32,6 +32,13 @@ class AccountAlreadyAuthorized(AccountError, UserSideException):
     MESSAGE = "You are already authorized with {0} account."
 
 
+class AccountServiceUnavailable(AccountError, UserSideException):
+    MESSAGE = (
+        "PlatformIO Account is temporarily unavailable, so the authorization "
+        "could not be refreshed. You are still logged in; please try again later."
+    )
+
+
 class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
     SUMMARY_CACHE_TTL = 60 * 60 * 24 * 7
 
@@ -72,7 +79,7 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                 return auth.get("access_token")
             if auth.get("refresh_token"):
                 try:
-                    data = self.fetch_json_data(
+                    data = super().fetch_json_data(
                         "post",
                         "/v1/login",
                         headers={
@@ -81,7 +88,12 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                     )
                     app.set_state_item("account", data)
                     return data.get("auth").get("access_token")
-                except AccountError:
+                except HTTPClientError as exc:
+                    # Only 401/403 mean the session is gone; a 5xx or a network
+                    # error is transient, so keep the session for the next try
+                    response = exc.response
+                    if response is None or response.status_code not in (401, 403):
+                        raise AccountServiceUnavailable() from exc
                     self.delete_local_session()
         raise AccountNotAuthorized()
 
