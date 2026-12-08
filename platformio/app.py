@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import socket
 import time
 import uuid
@@ -113,15 +114,42 @@ class State:
         return self
 
     def __exit__(self, type_, value, traceback):
-        if self.modified:
+        try:
+            if self.modified:
+                self._save()
+        finally:
+            self._unlock_state_file()
+
+    def _save(self):
+        # Readers don't take the lock: write a temporary file and swap it in,
+        # so they (and the next run after a crash) never see a partial file
+        data = json.dumps(self._storage)
+        tmp_path = "%s.%s.tmp" % (self.path, uuid.uuid4().hex[:8])
+        try:
+            with open(tmp_path, mode="x", encoding="utf8") as fp:
+                fp.write(data)
+                fp.flush()
+                os.fsync(fp.fileno())
+            if os.path.isfile(self.path):
+                shutil.copymode(self.path, tmp_path)
+            self._replace_file(tmp_path, self.path)
+        except IOError as exc:
+            raise exception.HomeDirPermissionsError(os.path.dirname(self.path)) from exc
+        finally:
+            if os.path.isfile(tmp_path):
+                os.remove(tmp_path)
+
+    @staticmethod
+    def _replace_file(src, dst, attempts=20, delay=0.05):
+        # Windows refuses to replace a file while another process reads it
+        for _ in range(attempts - 1):
             try:
-                with open(self.path, mode="w", encoding="utf8") as fp:
-                    fp.write(json.dumps(self._storage))
-            except IOError as exc:
-                raise exception.HomeDirPermissionsError(
-                    os.path.dirname(self.path)
-                ) from exc
-        self._unlock_state_file()
+                return os.replace(src, dst)
+            except PermissionError:
+                if not IS_WINDOWS:
+                    raise
+                time.sleep(delay)
+        return os.replace(src, dst)
 
     def _lock_state_file(self):
         if not self.lock:
