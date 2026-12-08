@@ -23,6 +23,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 ~~~~~~~~~~~~~~~~~~
 
 * Added support for the `Neovim <https://docs.platformio.org/en/latest/integration/ide/neovim.html>`__ text editor
+* Added login in a web browser to `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__: without options in a terminal, it shows a link and a code to approve the login in a browser, so passwords no longer go through the terminal and single sign-on and two-factor authentication work (``--username`` and ``--password``, CI and piped input still log in with a password)
 * Improved `pio upgrade <https://docs.platformio.org/en/latest/core/userguide/cmd_upgrade.html>`__ to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented ``--only-dependencies`` option was removed)
 * Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
 * Improved package installation to reuse a downloaded package from the local cache based on its checksum, avoiding repeated downloads when installing the same package again
