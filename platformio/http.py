@@ -191,7 +191,6 @@ class HTTPClient:
 def _internet_on():
     timeout = 2
     use_proxy = is_proxy_set()
-    socket.setdefaulttimeout(timeout)
     for host in __check_internet_hosts__:
         try:
             if use_proxy:
@@ -199,7 +198,7 @@ def _internet_on():
                 return True
             # try to resolve `host` for both AF_INET and AF_INET6, and then try to connect
             # to all possible addresses (IPv4 and IPv6) in turn until a connection succeeds:
-            s = socket.create_connection((host, 80))
+            s = socket.create_connection((host, 80), timeout=timeout)
             s.close()
             return True
         except:  # pylint: disable=bare-except
@@ -209,9 +208,9 @@ def _internet_on():
     for host in __check_internet_hosts__:
         try:
             requests.get("https://%s" % host, allow_redirects=False, timeout=timeout)
+            return True
         except requests.exceptions.RequestException:
             pass
-        return True
 
     return False
 
