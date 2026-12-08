@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import inspect
 import json
 import socket
 from urllib.parse import urljoin, urlparse
@@ -79,13 +80,7 @@ class HTTPSessionIterator:
             endpoints = [endpoints]
         self.endpoints = endpoints
         self.endpoints_iter = iter(endpoints)
-        # https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html
-        self.retry = Retry(
-            total=5,
-            backoff_factor=1,  # [0, 2, 4, 8, 16] secs
-            # method_whitelist=list(Retry.DEFAULT_METHOD_WHITELIST) + ["POST"],
-            status_forcelist=[413, 500, 502, 503, 504],
-        )
+        self.retry = create_retry()
 
     def __iter__(self):  # pylint: disable=non-iterator-returned
         return self
@@ -118,7 +113,6 @@ class HTTPClient:
             self._session.close()
         self._session = next(self._session_iter)
 
-    @util.throttle(500)
     def send_request(self, method, path, **kwargs):
         # check Internet before and resolve issue with 60 seconds timeout
         ensure_internet_on(raise_exception=True)
@@ -189,6 +183,23 @@ class HTTPClient:
 #
 # Helpers
 #
+
+
+def create_retry() -> Retry:
+    # https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html
+    kwargs = dict(
+        total=3,
+        backoff_factor=1,  # [0, 2, 4] secs
+        # safe to repeat; urllib3's default also retries PUT and DELETE
+        allowed_methods=["GET", "HEAD"],
+        status_forcelist=[413, 500, 502, 503, 504],
+        # the registry answers 429 only to ban downloads for hours: fail at once
+        # with its message instead of sleeping for the whole "Retry-After"
+        respect_retry_after_header=False,
+    )
+    if "backoff_jitter" in inspect.signature(Retry.__init__).parameters:
+        kwargs["backoff_jitter"] = 1  # urllib3 >= 2.0
+    return Retry(**kwargs)
 
 
 @util.memoized(expire="10s")

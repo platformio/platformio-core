@@ -41,6 +41,7 @@ dependencies = [
     "requests == 2.*",
     "semantic_version == 2.10.*",
     "tabulate == 0.*",
+    "urllib3 >= 1.26, < 3",  # Retry(allowed_methods=...) in "http.py"
     # PIO Home requirements
     "ajsonrpc == 1.2.*",
     "starlette < 2",
