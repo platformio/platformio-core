@@ -33,6 +33,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Fixed an issue where undefine flags with spaces (e.g., ``-U MACRO``) in ``build_flags`` were parsed incorrectly, passing only a bare ``-U`` to the compiler (`issue #5237 <https://github.com/platformio/platformio-core/issues/5237>`_)
 * Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
 * Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
+* Fixed repeated "Authorization session has been expired" errors on machines whose clock is off, such as boards and containers without RTC or NTP
 
 6.2.0 (2026-09-05)
 ~~~~~~~~~~~~~~~~~~

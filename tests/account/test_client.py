@@ -127,3 +127,168 @@ def test_refresh_success_stores_new_session(refresh_answers):
     refresh_answers(_response(200, json.dumps(new_session)))
     assert AccountClient().fetch_authentication_token() == "a2"
     assert app.get_state_item("account") == new_session
+
+
+@pytest.fixture
+def login_code_requests(func_isolated_pio_core, tmp_path, monkeypatch):
+    # pylint: disable=unused-argument
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(http, "_internet_on", lambda: True)
+    sent = []
+    answer = {"response": _response(200, json.dumps(SESSION))}
+
+    def _request(_session, method, url, **kwargs):
+        sent.append({"method": method, "url": url, "data": kwargs.get("data")})
+        return answer["response"]
+
+    monkeypatch.setattr(http.HTTPSession, "request", _request)
+
+    def _answer(response):
+        answer["response"] = response
+
+    return sent, _answer
+
+
+def test_login_with_code_sends_code_verifier(login_code_requests):
+    sent, _ = login_code_requests
+    result = AccountClient().login_with_code(
+        "client", "code", "http://localhost/cb", code_verifier="v" * 43
+    )
+    assert result == SESSION
+    assert app.get_state_item("account") == SESSION
+    assert len(sent) == 1
+    assert sent[0]["method"].upper() == "POST"
+    assert sent[0]["url"].endswith("/v1/login/code")
+    assert sent[0]["data"] == {
+        "client_id": "client",
+        "code": "code",
+        "redirect_uri": "http://localhost/cb",
+        "code_verifier": "v" * 43,
+    }
+
+
+def test_login_with_code_without_verifier_omits_field(login_code_requests):
+    sent, _ = login_code_requests
+    AccountClient().login_with_code("client", "code", "http://localhost/cb")
+    assert sent[0]["data"] == {
+        "client_id": "client",
+        "code": "code",
+        "redirect_uri": "http://localhost/cb",
+    }
+
+
+def test_login_with_code_rejected(login_code_requests):
+    _, answer = login_code_requests
+    answer(_response(401, '{"message": "Code not valid"}'))
+    with pytest.raises(AccountError, match="Code not valid"):
+        AccountClient().login_with_code(
+            "client", "code", "http://localhost/cb", code_verifier="v" * 43
+        )
+    assert app.get_state_item("account") is None
+
+
+NOW = 1_000_000
+
+
+@pytest.fixture
+def token_requests(func_isolated_pio_core, tmp_path, monkeypatch):
+    # pylint: disable=unused-argument
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(http, "_internet_on", lambda: True)
+    monkeypatch.setattr(time, "time", lambda: NOW)
+    sent = []
+    answer = {}
+
+    def _request(_session, method, url, **kwargs):
+        sent.append({"method": method, "url": url, "data": kwargs.get("data")})
+        return answer["response"]
+
+    monkeypatch.setattr(http.HTTPSession, "request", _request)
+
+    def _answer(response):
+        answer["response"] = response
+
+    return sent, _answer
+
+
+def _login_result(access_token, expires_in=None):
+    auth = {
+        "access_token": access_token,
+        "access_token_expire": NOW + 780,
+        "refresh_token": "r2",
+    }
+    if expires_in is not None:
+        auth["expires_in"] = expires_in
+    return {"auth": auth, "email": "e"}
+
+
+def _session(access_token_expire, local_expire=None):
+    auth = {
+        "access_token": "a",
+        "access_token_expire": access_token_expire,
+        "refresh_token": "r",
+    }
+    if local_expire is not None:
+        auth["access_token_local_expire"] = local_expire
+    return {"auth": auth, "email": "e"}
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        lambda client: client.login("user", "pass"),
+        lambda client: client.login_with_code("client", "code", "http://localhost"),
+    ],
+    ids=["login", "login-with-code"],
+)
+def test_login_stores_local_expire(token_requests, login):
+    _, answer = token_requests
+    answer(_response(200, json.dumps(_login_result("a2", expires_in=780))))
+    login(AccountClient())
+    auth = app.get_state_item("account")["auth"]
+    assert auth["access_token_local_expire"] == NOW + 780
+    assert auth["access_token_expire"] == NOW + 780
+
+
+def test_refresh_stores_local_expire(token_requests):
+    _, answer = token_requests
+    app.set_state_item("account", _session(NOW - 1))
+    answer(_response(200, json.dumps(_login_result("a2", expires_in=780))))
+    assert AccountClient().fetch_authentication_token() == "a2"
+    auth = app.get_state_item("account")["auth"]
+    assert auth["access_token_local_expire"] == NOW + 780
+
+
+def test_login_without_expires_in_stores_no_local_expire(token_requests):
+    _, answer = token_requests
+    answer(_response(200, json.dumps(_login_result("a2"))))
+    AccountClient().login("user", "pass")
+    assert app.get_state_item("account") == _login_result("a2")
+
+
+def test_clock_behind_refreshes_by_local_expire(token_requests):
+    sent, answer = token_requests
+    app.set_state_item("account", _session(NOW + 3600, local_expire=NOW - 1))
+    answer(_response(200, json.dumps(_login_result("a2", expires_in=780))))
+    assert AccountClient().fetch_authentication_token() == "a2"
+    assert len(sent) == 1
+
+
+def test_clock_ahead_keeps_token_by_local_expire(token_requests):
+    sent, _ = token_requests
+    app.set_state_item("account", _session(NOW - 3600, local_expire=NOW + 600))
+    assert AccountClient().fetch_authentication_token() == "a"
+    assert not sent
+
+
+@pytest.mark.parametrize(
+    "session",
+    [_session(NOW + 3600, local_expire=NOW + 59), _session(NOW + 59)],
+    ids=["local-expire", "server-expire"],
+)
+def test_refreshes_a_minute_early(token_requests, session):
+    sent, answer = token_requests
+    app.set_state_item("account", session)
+    answer(_response(200, json.dumps(_login_result("a2", expires_in=780))))
+    assert AccountClient().fetch_authentication_token() == "a2"
+    assert len(sent) == 1
