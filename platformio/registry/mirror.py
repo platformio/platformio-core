@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import json
+import math
+from typing import Optional
 from urllib.parse import urlparse
 
 from platformio import __registry_mirror_hosts__
@@ -58,10 +60,13 @@ class RegistryFileMirrorIterator:
                     pass
 
             http = self.get_http_client()
+            # GET, not HEAD: only GET carries the registry's error message in
+            # the body; stream=True so an unexpected 200 never pulls the file
             response = http.send_request(
-                "head",
+                "get",
                 self._url_parts.path,
                 allow_redirects=False,
+                stream=True,
                 params=(
                     dict(bypass=",".join(self._visited_mirrors))
                     if self._visited_mirrors
@@ -69,13 +74,15 @@ class RegistryFileMirrorIterator:
                 ),
                 x_with_authorization=RegistryClient.allowed_private_packages(),
             )
-            if response.status_code == 429:
-                raise UserSideException(
-                    "Download limit exceeded. Try again in 24 hours. "
-                    "If this persists, contact <contact@platformio.org>"
-                )
+            try:
+                if response.status_code not in (302, 307):
+                    # after a bypass, 404 means every mirror has been tried
+                    if response.status_code == 404 and self._visited_mirrors:
+                        raise StopIteration
+                    raise UserSideException(self._error_message(response))
+            finally:
+                response.close()
             stop_conditions = [
-                response.status_code not in (302, 307),
                 not response.headers.get("Location"),
                 not response.headers.get("X-PIO-Mirror"),
                 response.headers.get("X-PIO-Mirror") in self._visited_mirrors,
@@ -101,6 +108,26 @@ class RegistryFileMirrorIterator:
                 response.headers.get("X-PIO-Content-SHA256"),
             )
 
+    def _error_message(self, response) -> str:
+        try:
+            message = response.json()["message"]
+        except (KeyError, TypeError, ValueError):
+            message = None
+        if not message and response.status_code == 429:
+            message = (
+                "Download limit exceeded. Try again later. "
+                "If this persists, contact contact@piolabs.com"
+            )
+        elif not message:
+            message = "Got the unexpected status code %d from %s" % (
+                response.status_code,
+                self._url_parts.netloc,
+            )
+        wait = humanize_retry_after(response.headers.get("Retry-After"))
+        if wait:
+            message = "%s\nTry again in ~%s." % (message, wait)
+        return message
+
     def get_http_client(self):
         if self._mirror not in RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES:
             endpoints = [self._mirror]
@@ -112,3 +139,23 @@ class RegistryFileMirrorIterator:
                 endpoints
             )
         return RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES[self._mirror]
+
+
+def humanize_retry_after(value: Optional[str]) -> Optional[str]:
+    """Turn a Retry-After in seconds into a rounded-up wait, e.g. "5 minutes".
+
+    The HTTP-date form and malformed values give None: the hint is dropped.
+    """
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        return None
+    if seconds <= 0:
+        return None
+    for unit, size in (("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = math.ceil(seconds / size)
+            break
+    else:
+        unit, count = "second", seconds
+    return "%d %s%s" % (count, unit, "" if count == 1 else "s")
