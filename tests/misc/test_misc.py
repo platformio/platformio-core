@@ -85,6 +85,28 @@ def test_internet_check_keeps_default_socket_timeout(monkeypatch):
     assert timeouts and timeouts[0] is not None
 
 
+def test_api_all_endpoints_fail(monkeypatch):
+    # the error names the cause and the host instead of an empty message
+    def _fail_request(session, method, url, *args, **kwargs):
+        raise requests.exceptions.ConnectionError(
+            "Connection refused by %s" % session._x_base_url
+        )
+
+    monkeypatch.setattr(http, "ensure_internet_on", lambda **kwargs: True)
+    monkeypatch.setattr(http.HTTPSession, "request", _fail_request)
+    client = http.HTTPClient(
+        ["https://first.example.com", "https://second.example.com"]
+    )
+    with pytest.raises(http.HTTPClientError) as exc_info:
+        client.send_request("get", "/v3/search")
+    assert str(exc_info.value) == (
+        "Could not connect to second.example.com: "
+        "Connection refused by https://second.example.com"
+    )
+    assert exc_info.value.response is None
+    assert isinstance(exc_info.value.__cause__, requests.exceptions.ConnectionError)
+
+
 @pytest.mark.registry
 def test_api_cache(monkeypatch, isolated_pio_core):
     regclient = RegistryClient()

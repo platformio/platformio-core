@@ -14,7 +14,7 @@
 
 import json
 import socket
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests.adapters
 from urllib3.util.retry import Retry
@@ -142,10 +142,14 @@ class HTTPClient:
             try:
                 return getattr(self._session, method)(path, **kwargs)
             except requests.exceptions.RequestException as exc:
+                # pylint: disable=protected-access
+                host = urlparse(urljoin(self._session._x_base_url, path)).netloc
                 try:
                     self._next_session()
-                except Exception as exc2:
-                    raise HTTPClientError(str(exc2)) from exc
+                except Exception:  # no endpoints left
+                    raise HTTPClientError(
+                        "Could not connect to %s: %s" % (host, exc)
+                    ) from exc
 
     def fetch_json_data(self, method, path, **kwargs):
         if method not in ("get", "head", "options"):
