@@ -14,14 +14,21 @@
 
 import json
 import math
-from typing import Optional
-from urllib.parse import urlparse
+import time
+from typing import Callable, Dict, Optional
+from urllib.parse import parse_qs, urlparse
+
+import requests
 
 from platformio import __registry_mirror_hosts__
+from platformio.account.client import AccountClient, AccountError
 from platformio.cache import ContentCache
 from platformio.exception import UserSideException
-from platformio.http import HTTPClient
-from platformio.registry.client import RegistryClient
+from platformio.http import HTTPClient, HTTPClientError
+
+# a signed mirror link is cached until it expires, less this margin
+SIGNED_LINK_MARGIN = 300
+UNSIGNED_LINK_CACHE_VALID = "1h"
 
 
 class RegistryFileMirrorIterator:
@@ -32,14 +39,33 @@ class RegistryFileMirrorIterator:
         self._url_parts = urlparse(download_url)
         self._mirror = "%s://%s" % (self._url_parts.scheme, self._url_parts.netloc)
         self._visited_mirrors = []
+        self._renewed = False
 
     def __iter__(self):  # pylint: disable=non-iterator-returned
         return self
 
-    def __next__(self):
-        cache_key = ContentCache.key_from_args(
+    def _cache_key(self) -> str:
+        return ContentCache.key_from_args(
             "head", self.download_url, self._visited_mirrors
         )
+
+    def renew(self) -> bool:
+        """Ask the registry again for the mirror that refused the last link.
+
+        A mirror answers 403 to a signed link that has expired. Done once:
+        drop the cached lookup and forget the mirror, so the next lookup
+        does not bypass it. Returns False when already done.
+        """
+        if self._renewed or not self._visited_mirrors:
+            return False
+        self._renewed = True
+        self._visited_mirrors.pop()
+        with ContentCache("http") as cc:
+            cc.delete(self._cache_key())
+        return True
+
+    def __next__(self):
+        cache_key = self._cache_key()
         with ContentCache("http") as cc:
             result = cc.get(cache_key)
             if result is not None:
@@ -62,17 +88,20 @@ class RegistryFileMirrorIterator:
             http = self.get_http_client()
             # GET, not HEAD: only GET carries the registry's error message in
             # the body; stream=True so an unexpected 200 never pulls the file
-            response = http.send_request(
-                "get",
-                self._url_parts.path,
-                allow_redirects=False,
-                stream=True,
-                params=(
-                    dict(bypass=",".join(self._visited_mirrors))
-                    if self._visited_mirrors
-                    else None
-                ),
-                x_with_authorization=RegistryClient.allowed_private_packages(),
+            params = (
+                dict(bypass=",".join(self._visited_mirrors))
+                if self._visited_mirrors
+                else None
+            )
+            response = send_with_registry_token(
+                lambda headers: http.send_request(
+                    "get",
+                    self._url_parts.path,
+                    allow_redirects=False,
+                    stream=True,
+                    params=params,
+                    headers=headers,
+                )
             )
             try:
                 if response.status_code not in (302, 307):
@@ -90,19 +119,21 @@ class RegistryFileMirrorIterator:
             if any(stop_conditions):
                 raise StopIteration
             self._visited_mirrors.append(response.headers.get("X-PIO-Mirror"))
-            cc.set(
-                cache_key,
-                json.dumps(
-                    {
-                        "Location": response.headers.get("Location"),
-                        "X-PIO-Content-SHA256": response.headers.get(
-                            "X-PIO-Content-SHA256"
-                        ),
-                        "X-PIO-Mirror": response.headers.get("X-PIO-Mirror"),
-                    }
-                ),
-                "1h",
-            )
+            cache_valid = link_cache_valid(response.headers.get("Location"))
+            if cache_valid:
+                cc.set(
+                    cache_key,
+                    json.dumps(
+                        {
+                            "Location": response.headers.get("Location"),
+                            "X-PIO-Content-SHA256": response.headers.get(
+                                "X-PIO-Content-SHA256"
+                            ),
+                            "X-PIO-Mirror": response.headers.get("X-PIO-Mirror"),
+                        }
+                    ),
+                    cache_valid,
+                )
             return (
                 response.headers.get("Location"),
                 response.headers.get("X-PIO-Content-SHA256"),
@@ -139,6 +170,62 @@ class RegistryFileMirrorIterator:
                 endpoints
             )
         return RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES[self._mirror]
+
+
+def link_cache_valid(location: str) -> Optional[str]:
+    """How long to cache a mirror link: a signed one until it expires."""
+    expires = parse_qs(urlparse(location).query).get("expires")
+    if not expires:
+        return UNSIGNED_LINK_CACHE_VALID
+    try:
+        seconds = int(expires[0]) - int(time.time()) - SIGNED_LINK_MARGIN
+    except ValueError:
+        return UNSIGNED_LINK_CACHE_VALID
+    return "%ds" % seconds if seconds > 0 else None
+
+
+def is_registry_download_url(url: str) -> bool:
+    parts = urlparse(url)
+    return (
+        parts.scheme == "https"
+        and parts.path.startswith("/download/")
+        and (parts.netloc in ["dl.%s" % host for host in __registry_mirror_hosts__])
+    )
+
+
+def fetch_registry_token() -> Optional[str]:
+    """The account's token, or None: a download works without one."""
+    try:
+        return AccountClient().fetch_authentication_token()
+    except AccountError:
+        return None
+
+
+def send_with_registry_token(
+    send: Callable[[Dict[str, str]], requests.Response],
+) -> requests.Response:
+    """Send a registry download request with the account's token, if any.
+
+    The registry counts downloads per account. When it can't take the token
+    (400: refused; 503 behind retries: the account service is down), the
+    request is repeated once without it, as an anonymous download.
+    """
+    token = fetch_registry_token()
+    if not token:
+        return send({})
+    try:
+        response = send({"Authorization": "Bearer %s" % token})
+    except (requests.exceptions.RetryError, HTTPClientError) as exc:
+        cause = (
+            exc if isinstance(exc, requests.exceptions.RetryError) else exc.__cause__
+        )
+        if not isinstance(cause, requests.exceptions.RetryError):
+            raise
+        return send({})
+    if response.status_code not in (400, 503):
+        return response
+    response.close()
+    return send({})
 
 
 def humanize_retry_after(value: Optional[str]) -> Optional[str]:

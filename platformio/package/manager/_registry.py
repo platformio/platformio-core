@@ -17,7 +17,11 @@ import time
 import click
 
 from platformio import util
-from platformio.package.exception import IncompatiblePackageError, UnknownPackageError
+from platformio.package.exception import (
+    IncompatiblePackageError,
+    PackageDownloadStatusError,
+    UnknownPackageError,
+)
 from platformio.package.meta import PackageSpec, PackageType
 from platformio.package.version import cast_version_to_semver
 from platformio.registry.client import RegistryClient
@@ -49,21 +53,32 @@ class PackageManagerRegistryMixin:
                 raise IncompatiblePackageError(spec.humanize(), util.get_systype())
             raise UnknownPackageError(spec.humanize())
 
-        for url, checksum in RegistryFileMirrorIterator(pkgfile["download_url"]):
+        pkg_spec = PackageSpec(
+            owner=package["owner"]["username"], id=package["id"], name=package["name"]
+        )
+        # a file already in the download cache needs no registry lookup
+        checksum = pkgfile.get("checksum", {}).get("sha256")
+        if checksum and self.is_downloaded(checksum):
+            return self.install_from_uri(pkgfile["download_url"], pkg_spec, checksum)
+
+        mirrors = RegistryFileMirrorIterator(pkgfile["download_url"])
+        for url, mirror_checksum in mirrors:
             try:
-                return self.install_from_uri(
-                    url,
-                    PackageSpec(
-                        owner=package["owner"]["username"],
-                        id=package["id"],
-                        name=package["name"],
-                    ),
-                    checksum or pkgfile["checksum"]["sha256"],
-                )
+                return self.install_from_uri(url, pkg_spec, mirror_checksum or checksum)
             except Exception as exc:  # pylint: disable=broad-except
                 self.log.warning(
                     click.style("Warning! Package Mirror: %s" % exc, fg="yellow")
                 )
+                # an expired signed link: the same mirror with a new one
+                if (
+                    isinstance(exc, PackageDownloadStatusError)
+                    and exc.status_code == 403
+                    and mirrors.renew()
+                ):
+                    self.log.warning(
+                        click.style("Requesting a new download link...", fg="yellow")
+                    )
+                    continue
                 self.log.warning(
                     click.style("Looking for another mirror...", fg="yellow")
                 )

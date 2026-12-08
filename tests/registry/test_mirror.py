@@ -15,20 +15,36 @@
 # pylint: disable=protected-access,redefined-outer-name
 
 import json
-from typing import Any, Dict, List, Optional, Tuple, Type
+import time
+from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 import pytest
+import requests
 
+from platformio.account.client import (
+    AccountClient,
+    AccountNotAuthorized,
+    AccountServiceUnavailable,
+)
 from platformio.cache import ContentCache
 from platformio.exception import UserSideException
+from platformio.http import HTTPClientError
 from platformio.registry import mirror
-from platformio.registry.mirror import RegistryFileMirrorIterator, humanize_retry_after
+from platformio.registry.mirror import (
+    RegistryFileMirrorIterator,
+    fetch_registry_token,
+    humanize_retry_after,
+    is_registry_download_url,
+    link_cache_valid,
+    send_with_registry_token,
+)
 
 
 class _FakeContentCache:
     """In memory stand in for ContentCache used by the iterator tests."""
 
     _store: Dict[str, str] = {}
+    _valid: Dict[str, str] = {}
 
     def __init__(self, _namespace: Optional[str] = None) -> None:
         pass
@@ -42,8 +58,12 @@ class _FakeContentCache:
     def get(self, key: str) -> Optional[str]:
         return type(self)._store.get(key)
 
-    def set(self, key: str, data: str, _valid: str) -> None:
+    def set(self, key: str, data: str, valid: str) -> None:
         type(self)._store[key] = data
+        type(self)._valid[key] = valid
+
+    def delete(self, key: str) -> None:
+        type(self)._store.pop(key, None)
 
     @staticmethod
     def key_from_args(*args: Any) -> str:
@@ -67,20 +87,49 @@ class _FakeResponse:
 
 
 class _FakeHTTPClient:
-    def __init__(self, responses: List[_FakeResponse]) -> None:
+    def __init__(self, responses: List[Union[_FakeResponse, Exception]]) -> None:
         self._responses = list(responses)
         self.requests: List[Tuple[str, str, Dict[str, Any]]] = []
 
     def send_request(self, method: str, path: str, **kwargs: Any) -> _FakeResponse:
         self.requests.append((method, path, kwargs))
-        return self._responses.pop(0)
+        response = self._responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 @pytest.fixture
 def fake_cache(monkeypatch: pytest.MonkeyPatch) -> Type[_FakeContentCache]:
     _FakeContentCache._store = {}
+    _FakeContentCache._valid = {}
     monkeypatch.setattr(mirror, "ContentCache", _FakeContentCache)
     return _FakeContentCache
+
+
+@pytest.fixture(autouse=True)
+def no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    # logged out, unless a test gives a token
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: None)
+
+
+def _redirect(mirror_id: str, location: Optional[str] = None) -> _FakeResponse:
+    return _FakeResponse(
+        302,
+        {
+            "Location": location or "https://%s.example.com/tool.tar.gz" % mirror_id,
+            "X-PIO-Mirror": mirror_id,
+            "X-PIO-Content-SHA256": "sha-%s" % mirror_id,
+        },
+    )
+
+
+def _retries_exhausted() -> HTTPClientError:
+    # what HTTPClient raises when every host kept answering 503
+    try:
+        raise HTTPClientError("Could not connect") from requests.exceptions.RetryError()
+    except HTTPClientError as exc:
+        return exc
 
 
 def _install_fake_http(
@@ -361,3 +410,169 @@ def test_download_limit_after_bypass_raises(monkeypatch: pytest.MonkeyPatch) -> 
         next(iterator)
 
     assert str(excinfo.value) == "Limit.\nTry again in ~30 seconds."
+
+
+DOWNLOAD_URL = "https://dl.registry.platformio.org/download/o/tool/t/1.0.0/t.tar.gz"
+
+
+@pytest.mark.usefixtures("fake_cache")
+def test_lookup_sends_account_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    # the registry counts downloads per account (any logged in account, not
+    # only one that may publish private packages)
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    http_client = _install_fake_http(monkeypatch, [_redirect("mirror-a")])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert http_client.requests[0][2]["headers"] == {"Authorization": "Bearer tok"}
+
+
+@pytest.mark.usefixtures("fake_cache")
+def test_lookup_without_token_is_anonymous(monkeypatch: pytest.MonkeyPatch) -> None:
+    http_client = _install_fake_http(monkeypatch, [_redirect("mirror-a")])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert http_client.requests[0][2]["headers"] == {}
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        _FakeResponse(400, {"Content-Type": "text/plain"}, "Invalid token"),
+        _FakeResponse(503, {}, json.dumps({"message": "unavailable"})),
+        _retries_exhausted(),
+    ],
+)
+@pytest.mark.usefixtures("fake_cache")
+def test_refused_token_retries_anonymously(
+    monkeypatch: pytest.MonkeyPatch, refusal: Union[_FakeResponse, Exception]
+) -> None:
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    http_client = _install_fake_http(monkeypatch, [refusal, _redirect("mirror-a")])
+
+    url, _ = next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert url == "https://mirror-a.example.com/tool.tar.gz"
+    assert [r[2]["headers"] for r in http_client.requests] == [
+        {"Authorization": "Bearer tok"},
+        {},
+    ]
+    if isinstance(refusal, _FakeResponse):
+        assert refusal.closed
+
+
+def test_anonymous_request_is_not_repeated() -> None:
+    calls = []
+
+    def send(headers: Dict[str, str]) -> _FakeResponse:
+        calls.append(headers)
+        return _FakeResponse(400, {}, "Bad request")
+
+    assert send_with_registry_token(send).status_code == 400
+    assert calls == [{}]
+
+
+def test_connection_error_with_token_is_not_repeated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    calls = []
+
+    def send(headers: Dict[str, str]) -> _FakeResponse:
+        calls.append(headers)
+        raise HTTPClientError("Could not connect")
+
+    with pytest.raises(HTTPClientError):
+        send_with_registry_token(send)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("exc", [AccountNotAuthorized(), AccountServiceUnavailable()])
+def test_no_token_when_account_unavailable(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    def fail(_self: AccountClient) -> str:
+        raise exc
+
+    monkeypatch.setattr(AccountClient, "fetch_authentication_token", fail)
+    assert fetch_registry_token() is None
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        (DOWNLOAD_URL, True),
+        (DOWNLOAD_URL.replace("registry.", "registry.nm1."), True),
+        (DOWNLOAD_URL.replace("https:", "http:"), False),
+        ("https://dl.registry.platformio.org/other/t.tar.gz", False),
+        ("https://dl.platformio.org/download/o/tool/t/1.0.0/t.tar.gz", False),
+        ("https://example.com/download/t.tar.gz", False),
+    ],
+)
+def test_is_registry_download_url(url: str, expected: bool) -> None:
+    assert is_registry_download_url(url) is expected
+
+
+def test_link_cache_valid() -> None:
+    now = int(time.time())
+    assert link_cache_valid("https://dl.example.com/t.tar.gz") == "1h"
+    assert link_cache_valid("https://dl.example.com/t.tar.gz?expires=soon") == "1h"
+    # a signed link: until it expires, less a margin
+    valid = link_cache_valid(
+        "https://dl.example.com/t.tar.gz?md5=abc&expires=%d" % (now + 7200)
+    )
+    assert valid.endswith("s")
+    assert 7200 - 300 - 5 <= int(valid[:-1]) <= 7200 - 300
+    assert link_cache_valid("https://x/t.tar.gz?md5=a&expires=%d" % (now + 60)) is None
+
+
+def test_expiring_link_is_not_cached(
+    fake_cache: Type[_FakeContentCache], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expires = int(time.time()) + 60
+    location = "https://mirror-a.example.com/t.tar.gz?md5=a&expires=%d" % expires
+    _install_fake_http(monkeypatch, [_redirect("mirror-a", location)])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert not fake_cache._store
+
+
+def test_signed_link_is_cached_until_it_expires(
+    fake_cache: Type[_FakeContentCache], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    expires = int(time.time()) + 7200
+    location = "https://mirror-a.example.com/t.tar.gz?md5=a&expires=%d" % expires
+    _install_fake_http(monkeypatch, [_redirect("mirror-a", location)])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    (valid,) = fake_cache._valid.values()
+    assert valid == link_cache_valid(location)
+
+
+def test_renew_asks_again_for_the_same_mirror_once(
+    fake_cache: Type[_FakeContentCache], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a mirror answered 403 (an expired link): drop the cached lookup and
+    # ask again without bypassing that mirror; a second 403 bypasses it
+    http_client = _install_fake_http(
+        monkeypatch,
+        [_redirect("mirror-a"), _redirect("mirror-a"), _redirect("mirror-b")],
+    )
+    iterator = RegistryFileMirrorIterator(DOWNLOAD_URL)
+    next(iterator)
+
+    assert iterator.renew()
+    assert not fake_cache._store
+    assert next(iterator)[0] == "https://mirror-a.example.com/tool.tar.gz"
+    assert http_client.requests[1][2]["params"] is None
+
+    assert not iterator.renew()
+    assert next(iterator)[0] == "https://mirror-b.example.com/tool.tar.gz"
+    assert http_client.requests[2][2]["params"] == {"bypass": "mirror-a"}
+
+
+def test_renew_before_any_lookup() -> None:
+    assert not RegistryFileMirrorIterator(DOWNLOAD_URL).renew()

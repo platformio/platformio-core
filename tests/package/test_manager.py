@@ -26,8 +26,10 @@ import semantic_version
 from platformio import fs, util
 from platformio.package.exception import (
     MissingPackageManifestError,
+    PackageDownloadStatusError,
     UnknownPackageError,
 )
+from platformio.package.manager import _registry
 from platformio.package.manager.library import LibraryPackageManager
 from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
@@ -51,6 +53,124 @@ def test_download(isolated_pio_core):
     # check that key is deleted from DB
     with open(lm.get_download_usagedb_path(), encoding="utf8") as fp:
         assert os.path.basename(archive_path) not in fp.read()
+
+
+def test_download_path_keyed_on_checksum(isolated_pio_core, tmp_path, monkeypatch):
+    # registry mirror links are signed and change on every lookup: a known
+    # checksum must find the cached file whatever the URL
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    lm = LibraryPackageManager()
+    assert lm.get_download_path(
+        "https://a.example.com/t.tar.gz?md5=1&expires=1", "ABC"
+    ) == lm.get_download_path("https://b.example.com/t.tar.gz?md5=2&expires=2", "abc")
+    assert lm.get_download_path("https://a.example.com/a.tar.gz") != (
+        lm.get_download_path("https://a.example.com/b.tar.gz")
+    )
+
+
+class _FakeMirrors:
+    instances = []
+
+    def __init__(self, download_url):
+        self.download_url = download_url
+        self.links = ["https://mirror-a/t.tar.gz", "https://mirror-b/t.tar.gz"]
+        self.renewals = 0
+        _FakeMirrors.instances.append(self)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if not self.links:
+            raise StopIteration
+        return self.links.pop(0), "sha"
+
+    def renew(self):
+        if self.renewals:
+            return False
+        self.renewals += 1
+        self.links.insert(0, "https://mirror-a/t.tar.gz?renewed")
+        return True
+
+
+def _registry_install(monkeypatch, install_from_uri):
+    _FakeMirrors.instances = []
+    monkeypatch.setattr(_registry, "RegistryFileMirrorIterator", _FakeMirrors)
+    lm = LibraryPackageManager()
+    lm.set_log_level(logging.ERROR)
+    pkgfile = {
+        "download_url": "https://dl.registry.platformio.org/download/o/library/n/1.0.0/n.tar.gz",
+        "checksum": {"sha256": "sha"},
+    }
+    monkeypatch.setattr(
+        lm,
+        "fetch_registry_package",
+        lambda _spec: {
+            "owner": {"username": "o"},
+            "id": 1,
+            "name": "n",
+            "versions": [],
+        },
+    )
+    monkeypatch.setattr(lm, "pick_best_registry_version", lambda *_: {"files": []})
+    monkeypatch.setattr(lm, "pick_compatible_pkg_file", lambda _files: pkgfile)
+    monkeypatch.setattr(lm, "install_from_uri", install_from_uri)
+    return lm.install_from_registry(PackageSpec("o/n"))
+
+
+def test_registry_install_renews_expired_link(isolated_pio_core, monkeypatch):
+    urls = []
+
+    def install_from_uri(url, _spec, _checksum):
+        urls.append(url)
+        if len(urls) < 3:
+            raise PackageDownloadStatusError(403, url)
+        return "installed"
+
+    assert _registry_install(monkeypatch, install_from_uri) == "installed"
+    # 403: a new link for the same mirror once, then the next mirror
+    assert urls == [
+        "https://mirror-a/t.tar.gz",
+        "https://mirror-a/t.tar.gz?renewed",
+        "https://mirror-b/t.tar.gz",
+    ]
+
+
+def test_registry_install_other_error_moves_to_next_mirror(
+    isolated_pio_core, monkeypatch
+):
+    urls = []
+
+    def install_from_uri(url, _spec, _checksum):
+        urls.append(url)
+        if len(urls) < 2:
+            raise PackageDownloadStatusError(404, url)
+        return "installed"
+
+    assert _registry_install(monkeypatch, install_from_uri) == "installed"
+    assert urls == ["https://mirror-a/t.tar.gz", "https://mirror-b/t.tar.gz"]
+    assert _FakeMirrors.instances[0].renewals == 0
+
+
+def test_registry_install_from_download_cache_skips_lookup(
+    isolated_pio_core, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(LibraryPackageManager, "is_downloaded", lambda _self, c: True)
+    calls = []
+
+    def install_from_uri(url, _spec, checksum):
+        calls.append((url, checksum))
+        return "installed"
+
+    assert _registry_install(monkeypatch, install_from_uri) == "installed"
+    assert not _FakeMirrors.instances
+    assert calls == [
+        (
+            "https://dl.registry.platformio.org/download/o/library/n/1.0.0/n.tar.gz",
+            "sha",
+        )
+    ]
 
 
 def test_find_pkg_root(isolated_pio_core, tmpdir_factory):

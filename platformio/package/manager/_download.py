@@ -35,6 +35,16 @@ class PackageManagerDownloadMixin:
         dl_path = os.path.join(self.get_download_dir(), request_hash.hexdigest())
         return dl_path
 
+    def get_download_path(self, url, checksum=None):
+        # a known checksum names the file whatever URL serves it: a registry
+        # mirror link is signed and changes on every lookup
+        if checksum:
+            return self.compute_download_path(checksum.lower())
+        return self.compute_download_path(url, "")
+
+    def is_downloaded(self, checksum):
+        return os.path.isfile(self.get_download_path(None, checksum))
+
     def get_download_usagedb_path(self):
         return os.path.join(self.get_download_dir(), "usage.db")
 
@@ -56,7 +66,7 @@ class PackageManagerDownloadMixin:
 
     def download(self, url, checksum=None):
         silent = not self.log.isEnabledFor(logging.INFO)
-        dl_path = self.compute_download_path(url, checksum or "")
+        dl_path = self.get_download_path(url, checksum)
         if os.path.isfile(dl_path):
             self.set_download_utime(dl_path)
             return dl_path
