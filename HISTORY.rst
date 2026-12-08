@@ -25,6 +25,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Added support for the `Neovim <https://docs.platformio.org/en/latest/integration/ide/neovim.html>`__ text editor
 * Improved `pio upgrade <https://docs.platformio.org/en/latest/core/userguide/cmd_upgrade.html>`__ to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented ``--only-dependencies`` option was removed)
 * Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
+* Improved package installation to reuse a downloaded package from the local cache based on its checksum, avoiding repeated downloads when installing the same package again
 * Preserved custom formatting, comments, and settings in ``.vscode/extensions.json`` during project IDE initialization instead of unconditionally overwriting the file (`issue #5473 <https://github.com/platformio/platformio-core/issues/5473>`_)
 * Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
 * Declared the package metadata and Python dependencies in ``pyproject.toml`` and moved the development workflow from ``tox`` to `uv <https://docs.astral.sh/uv/>`__

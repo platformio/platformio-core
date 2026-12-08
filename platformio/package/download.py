@@ -22,24 +22,31 @@ import click
 from platformio import fs
 from platformio.compat import is_terminal
 from platformio.http import HTTPSession
-from platformio.package.exception import PackageException
+from platformio.package.exception import PackageDownloadStatusError, PackageException
+from platformio.registry.mirror import (
+    is_registry_download_url,
+    send_with_registry_token,
+)
 
 
 class FileDownloader:
     def __init__(self, url, dest_dir=None):
         self._http_session = HTTPSession()
         self._http_response = None
-        # make connection
-        self._http_response = self._http_session.get(
-            url,
-            stream=True,
-        )
-        if self._http_response.status_code not in (200, 203):
-            raise PackageException(
-                "Got the unrecognized status code '{0}' when downloaded {1}".format(
-                    self._http_response.status_code, url
+        # make connection; the registry gets the account's token, and
+        # requests drops it when the registry redirects to a mirror's host
+        if is_registry_download_url(url):
+            self._http_response = send_with_registry_token(
+                lambda headers: self._http_session.get(
+                    url, stream=True, headers=headers
                 )
             )
+        else:
+            self._http_response = self._http_session.get(url, stream=True)
+        if self._http_response.status_code not in (200, 203):
+            self._http_response.close()
+            self._http_session.close()
+            raise PackageDownloadStatusError(self._http_response.status_code, url)
 
         disposition = self._http_response.headers.get("content-disposition")
         if disposition and "filename=" in disposition:
