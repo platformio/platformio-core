@@ -31,6 +31,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
 * Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
 * Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
+* Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
 
 6.2.0 (2026-09-05)
 ~~~~~~~~~~~~~~~~~~

@@ -16,7 +16,7 @@
 
 from platformio import __registry_mirror_hosts__, fs
 from platformio.account.client import AccountClient, AccountError
-from platformio.http import HTTPClient, HTTPClientError
+from platformio.http import HTTPClient, HTTPClientError, __default_requests_timeout__
 
 
 class RegistryClient(HTTPClient):
@@ -61,6 +61,8 @@ class RegistryClient(HTTPClient):
                     ),
                 },
                 data=fp,
+                # no read timeout: the registry may answer a big upload after minutes
+                timeout=(__default_requests_timeout__[0], None),
                 x_with_authorization=True,
             )
 
