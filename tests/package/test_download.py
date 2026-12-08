@@ -14,6 +14,8 @@
 
 # pylint: disable=redefined-outer-name
 
+import logging
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +26,9 @@ import requests
 from platformio import http
 from platformio.package import download
 from platformio.package.download import FileDownloader
-from platformio.package.exception import PackageDownloadStatusError
+from platformio.package.exception import PackageDownloadStatusError, PackageException
+from platformio.package.manager import _download
+from platformio.package.manager.tool import ToolPackageManager
 from platformio.registry import mirror
 
 
@@ -67,6 +71,50 @@ def test_stalled_download_fails(stalling_server, tmp_path, monkeypatch):
     with pytest.raises(requests.exceptions.ConnectionError):
         downloader.start(with_progress=False, silent=True)
     assert time.time() - started < 5
+
+
+@pytest.fixture
+def refused_url():
+    # a port nobody listens on: bind one, then close it
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    return "http://127.0.0.1:%d/package.tar.gz" % port
+
+
+@pytest.mark.usefixtures("func_isolated_pio_core")
+@pytest.mark.parametrize("server", ["refused_url", "stalling_server"])
+def test_network_error_is_user_side(server, request, tmp_path, monkeypatch, capsys):
+    # a network failure is not a bug in Core: no traceback, no "report this problem"
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr(http, "__default_requests_timeout__", (10, 0.5))
+    url = request.getfixturevalue(server)
+    tm = ToolPackageManager()
+    tm.set_log_level(logging.ERROR)
+    with pytest.raises(PackageException) as excinfo:
+        tm.download(url)
+    assert str(excinfo.value).startswith("Could not download %s: " % url)
+    assert isinstance(excinfo.value.__cause__, requests.exceptions.RequestException)
+    assert not list((tmp_path / "downloads").iterdir())
+    assert "bit.ly" not in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("func_isolated_pio_core")
+def test_failed_download_without_progressbar_is_not_cached(
+    stalling_server, tmp_path, monkeypatch
+):
+    # quiet output with no progress bar (e.g. "pio pkg install -s" in CI) must
+    # not keep a partial file as if the download had succeeded
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("PLATFORMIO_DISABLE_PROGRESSBAR", "true")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setattr(http, "__default_requests_timeout__", (10, 0.5))
+    tm = ToolPackageManager()
+    tm.set_log_level(logging.WARNING)
+    with pytest.raises(PackageException):
+        tm.download(stalling_server)
+    assert not list((tmp_path / "downloads").iterdir())
 
 
 class _RecordingHandler(BaseHTTPRequestHandler):
@@ -132,3 +180,29 @@ def test_status_error_carries_status_code(registry_and_mirror):
         FileDownloader(registry + "/expired/t.tar.gz")
     assert excinfo.value.status_code == 403
     assert str(excinfo.value).startswith("Got the unrecognized status code '403'")
+
+
+@pytest.mark.usefixtures("func_isolated_pio_core")
+def test_retry_without_progressbar_succeeds(tmp_path, monkeypatch):
+    # the progress bar fails on some terminals: a good retry without it wins
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("PLATFORMIO_DISABLE_PROGRESSBAR", raising=False)
+
+    class _Downloader:
+        def __init__(self, _url):
+            self.dest = None
+
+        def set_destination(self, dest):
+            self.dest = dest
+
+        def start(self, with_progress=True, **_):
+            if with_progress:
+                raise IOError("terminal")
+            with open(self.dest, "wb") as fp:
+                fp.write(b"ok")
+
+    monkeypatch.setattr(_download, "FileDownloader", _Downloader)
+    tm = ToolPackageManager()
+    tm.set_log_level(logging.INFO)
+    with open(tm.download("http://127.0.0.1/t.tar.gz"), "rb") as fp:
+        assert fp.read() == b"ok"
