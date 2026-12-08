@@ -21,7 +21,7 @@ import time
 
 import pytest
 
-from platformio import app, exception
+from platformio import app, exception, fs
 from platformio.compat import IS_WINDOWS
 
 WRITER_SCRIPT = """
@@ -138,3 +138,22 @@ def test_write_retries_while_windows_reader_holds_file(tmp_path, monkeypatch):
     assert len(calls) == 3
     with app.State(path) as state:
         assert state.as_dict() == {"key": "value"}
+
+
+def test_read_retries_while_windows_writer_replaces_file(tmp_path, monkeypatch):
+    path = str(tmp_path / "appstate.json")
+    _write_state(path, {"key": "value"})
+    real_load_json = fs.load_json
+    calls = []
+
+    def _busy_load_json(file_path):
+        calls.append(file_path)
+        if len(calls) < 3:
+            raise PermissionError(13, "Permission denied")
+        return real_load_json(file_path)
+
+    monkeypatch.setattr(app, "IS_WINDOWS", True)
+    monkeypatch.setattr(fs, "load_json", _busy_load_json)
+    with app.State(path) as state:
+        assert state.as_dict() == {"key": "value"}
+    assert len(calls) == 3
