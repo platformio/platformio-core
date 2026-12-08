@@ -102,7 +102,7 @@ class State:
         try:
             self._lock_state_file()
             if os.path.isfile(self.path):
-                self._storage = fs.load_json(self.path)
+                self._storage = self._retry_windows_sharing(fs.load_json, self.path)
             assert isinstance(self._storage, dict)
         except (
             AssertionError,
@@ -132,7 +132,7 @@ class State:
                 os.fsync(fp.fileno())
             if os.path.isfile(self.path):
                 shutil.copymode(self.path, tmp_path)
-            self._replace_file(tmp_path, self.path)
+            self._retry_windows_sharing(os.replace, tmp_path, self.path)
         except IOError as exc:
             raise exception.HomeDirPermissionsError(os.path.dirname(self.path)) from exc
         finally:
@@ -140,16 +140,17 @@ class State:
                 os.remove(tmp_path)
 
     @staticmethod
-    def _replace_file(src, dst, attempts=20, delay=0.05):
-        # Windows refuses to replace a file while another process reads it
+    def _retry_windows_sharing(func, *args, attempts=20, delay=0.05):
+        # Windows refuses to replace a file while another process reads it,
+        # and to open a file while it is being replaced: retry briefly
         for _ in range(attempts - 1):
             try:
-                return os.replace(src, dst)
+                return func(*args)
             except PermissionError:
                 if not IS_WINDOWS:
                     raise
                 time.sleep(delay)
-        return os.replace(src, dst)
+        return func(*args)
 
     def _lock_state_file(self):
         if not self.lock:
