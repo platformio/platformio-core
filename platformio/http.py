@@ -25,7 +25,9 @@ from platformio.cache import ContentCache, cleanup_content_cache
 from platformio.compat import is_proxy_set
 from platformio.exception import PlatformioException, UserSideException
 
-__default_requests_timeout__ = (10, None)  # (connect, read)
+# (connect, read) in seconds; the read timeout bounds each wait for data, not
+# a whole response, so a large download is fine but a stalled one fails
+__default_requests_timeout__ = (10, 60)
 
 
 class HTTPClientError(UserSideException):
