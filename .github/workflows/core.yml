@@ -56,6 +56,13 @@ jobs:
         run: |
           uv run pytest --verbose -m "not integration" tests --ignore tests/test_examples.py
 
+      - name: Use a short core path on Windows
+        # git clones and toolchain includes under the pytest basetemp exceed MAX_PATH
+        if: ${{ github.event_name != 'pull_request' && startsWith(matrix.os, 'windows') }}
+        shell: bash
+        run: |
+          echo "PLATFORMIO_CORE_DIR=C:/pio" >> "$GITHUB_ENV"
+
       - name: Tests (full suite)
         if: ${{ github.event_name != 'pull_request' }}
         run: |
