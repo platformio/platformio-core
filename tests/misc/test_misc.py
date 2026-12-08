@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# pylint: disable=unused-argument
+# pylint: disable=unused-argument,protected-access
 
+import socket
 import sys
 
 import pytest
@@ -40,6 +41,48 @@ def test_api_internet_offline(without_internet, isolated_pio_core):
     regclient = RegistryClient()
     with pytest.raises(http.InternetConnectionError):
         regclient.fetch_json_data("get", "/v3/search")
+
+
+@pytest.fixture
+def fresh_internet_check():
+    # `_internet_on` is memoized for 10 s; don't let other tests see the patched result
+    http._internet_on.reset()  # pylint: disable=no-member
+    yield
+    http._internet_on.reset()  # pylint: disable=no-member
+
+
+@pytest.mark.usefixtures("fresh_internet_check")
+def test_internet_check_reports_offline(monkeypatch):
+    # every host fails over TCP and over the HTTPS fallback (issue #4980)
+    def _fail_connect(*args, **kwargs):
+        raise OSError("Network is unreachable")
+
+    def _fail_request(*args, **kwargs):
+        raise requests.exceptions.ConnectionError("Network is unreachable")
+
+    monkeypatch.setattr(http.socket, "create_connection", _fail_connect)
+    monkeypatch.setattr(http.requests, "get", _fail_request)
+    assert http._internet_on() is False
+    with pytest.raises(http.InternetConnectionError):
+        http.ensure_internet_on(raise_exception=True)
+
+
+@pytest.mark.usefixtures("fresh_internet_check")
+def test_internet_check_keeps_default_socket_timeout(monkeypatch):
+    timeouts = []
+
+    def _connect(address, timeout=None, **kwargs):
+        timeouts.append(timeout)
+        return socket.socket()
+
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.delenv(var, raising=False)
+        monkeypatch.delenv(var.lower(), raising=False)
+    monkeypatch.setattr(http.socket, "create_connection", _connect)
+    default_timeout = socket.getdefaulttimeout()
+    assert http._internet_on() is True
+    assert socket.getdefaulttimeout() == default_timeout
+    assert timeouts and timeouts[0] is not None
 
 
 @pytest.mark.registry
