@@ -31,6 +31,7 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 * Fixed path parsing in `pio ci <https://docs.platformio.org/en/latest/core/userguide/cmd_ci.html>`__ on Windows by using OS-native path separators for the ``PLATFORMIO_CI_SRC`` environment variable (`pull #5514 <https://github.com/platformio/platformio-core/pull/5514>`_)
 * Fixed an issue where undefine flags with spaces (e.g., ``-U MACRO``) in ``build_flags`` were parsed incorrectly, passing only a bare ``-U`` to the compiler (`issue #5237 <https://github.com/platformio/platformio-core/issues/5237>`_)
 * Fixed an issue where `pio account login <https://docs.platformio.org/en/latest/core/userguide/account/cmd_login.html>`__ reported "already authorized" after a password change, which ends all sessions
+* Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
 
 6.2.0 (2026-09-05)
 ~~~~~~~~~~~~~~~~~~
