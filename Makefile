@@ -11,7 +11,7 @@ format:
 	uv run black ./tests
 
 codespell:
-	uv run codespell --skip "./build,./docs/_build,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
+	uv run codespell --skip "./build,./docs,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
 
 test:
 	uv run pytest --verbose -m "not integration" -n auto --dist=loadscope tests --ignore tests/test_examples.py
@@ -25,10 +25,7 @@ testexamples:
 
 before-commit: codespell isort format lint
 
-clean-docs:
-	rm -rf docs/_build
-
-clean: clean-docs
+clean:
 	find . -name \*.pyc -delete
 	find . -name __pycache__ -delete
 	rm -rf .cache
