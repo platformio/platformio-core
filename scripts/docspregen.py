@@ -12,8 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Generates the Hardware pages of the PlatformIO Docs (Docusaurus Markdown).
+
+Writes platforms, frameworks and boards pages to ``docs/docs/hardware/`` and
+refreshes the generated tail (after ``<!-- begin_platforms -->``) of the
+Debugging guide and the debug probe pages.
+"""
+
 import functools
+import json
 import os
+import re
 import sys
 import tempfile
 from urllib.parse import ParseResult, urlparse, urlunparse
@@ -25,19 +34,6 @@ import click  # noqa: E402
 from platformio import fs  # noqa: E402
 from platformio.package.manager.platform import PlatformPackageManager  # noqa: E402
 from platformio.platform.factory import PlatformFactory  # noqa: E402
-
-
-RST_COPYRIGHT = """..  Copyright (c) 2014-present PlatformIO <contact@platformio.org>
-    Licensed under the Apache License, Version 2.0 (the "License");
-    you may not use this file except in compliance with the License.
-    You may obtain a copy of the License at
-       http://www.apache.org/licenses/LICENSE-2.0
-    Unless required by applicable law or agreed to in writing, software
-    distributed under the License is distributed on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-    See the License for the specific language governing permissions and
-    limitations under the License.
-"""
 
 SKIP_DEBUG_TOOLS = ["esp-bridge", "esp-builtin", "dfu"]
 
@@ -69,6 +65,38 @@ STATIC_FRAMEWORK_DATA = {
 DOCS_ROOT_DIR = os.path.realpath(
     os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "docs")
 )
+CONTENT_DIR = os.path.join(DOCS_ROOT_DIR, "docs")
+GENERATED_MARKER = "<!-- begin_platforms -->"
+EDIT_URL = (
+    "https://github.com/platformio/platformio-core/blob/develop/scripts/docspregen.py"
+)
+
+# Hand-written pages the generated content links to: (doc path, link text)
+DOC_REFS = {
+    "projectconf": (
+        "reference/platformio-ini/index",
+        "platformio.ini",
+    ),
+    "projectconf_env_platform": ("reference/platformio-ini/env/platform", "platform"),
+    "projectconf_env_framework": (
+        "reference/platformio-ini/env/framework",
+        "framework",
+    ),
+    "projectconf_env_board": ("reference/platformio-ini/env/board", "board"),
+    "projectconf_upload_protocol": (
+        "reference/platformio-ini/env/upload-protocol",
+        "upload_protocol",
+    ),
+    "projectconf_debug_tool": ("reference/platformio-ini/env/debug-tool", "debug_tool"),
+    "piodebug": ("guides/debugging/index", "Debugging"),
+    "debugging_tools": (
+        "guides/debugging/index#debugging-tools",
+        "Tools & Debug Probes",
+    ),
+    "platformio_udev_rules": ("get-started/install/udev-rules", "udev rules"),
+    "cmd_boards": ("reference/cli/pio-boards", "pio boards"),
+}
+
 REGCLIENT = PlatformPackageManager().get_registry_client_instance()
 
 
@@ -91,6 +119,134 @@ def campaign_url(url, source="platformio.org", medium="docs"):
             data.scheme, data.netloc, data.path, data.params, query, data.fragment
         )
     )
+
+
+#
+# Markdown helpers
+#
+
+
+def slugify(name):
+    """URL slug used for generated pages: lowercase, no "_" or "."."""
+    return name.lower().replace("_", "-").replace(".", "-")
+
+
+def platform_doc(name):
+    return "hardware/platforms/%s" % slugify(name)
+
+
+def framework_doc(name):
+    return "hardware/frameworks/%s" % slugify(name)
+
+
+def board_doc(platform, board_id):
+    return "hardware/boards/%s/%s" % (slugify(platform), slugify(board_id))
+
+
+def debug_probe_doc(tool):
+    return "hardware/debug-probes/%s" % tool
+
+
+def partial_name(name, kind):
+    """Hand-written content imported into a generated page."""
+    return "_%s-%s.md" % (slugify(name), kind)
+
+
+def partials_for(doc):
+    directory = os.path.join(CONTENT_DIR, os.path.dirname(doc))
+    name = os.path.basename(doc)
+    return {
+        kind: partial
+        for kind in ("extra", "debug")
+        for partial in [partial_name(name, kind)]
+        if os.path.isfile(os.path.join(directory, partial))
+    }
+
+
+def doc_file(doc):
+    """File name (with extension) of a document path, e.g. for links."""
+    for ext in (".mdx", ".md"):
+        if os.path.isfile(os.path.join(CONTENT_DIR, doc + ext)):
+            return doc + ext
+    if doc.startswith(("hardware/platforms/", "hardware/frameworks/")):
+        return doc + (".mdx" if partials_for(doc) else ".md")
+    return doc + ".md"
+
+
+def link(from_doc, to_doc, text, anchor=None):
+    to_doc, _, inline_anchor = to_doc.partition("#")
+    anchor = anchor or inline_anchor
+    url = os.path.relpath(doc_file(to_doc), os.path.dirname(from_doc) or ".")
+    if not url.startswith("."):
+        url = "./" + url
+    if anchor:
+        url += "#" + anchor
+    return "[%s](%s)" % (md_escape(text), url)
+
+
+def ref(from_doc, key):
+    doc, text = DOC_REFS[key]
+    return link(from_doc, doc, text)
+
+
+def md_escape(text, table=False):
+    text = str(text or "").strip()
+    text = text.replace("\\", "\\\\")
+    for char in "`*[]<{}~":
+        text = text.replace(char, "\\" + char)
+    text = re.sub(r"(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])", r"\\_", text)
+    text = " ".join(text.split())
+    if table:
+        text = text.replace("|", "\\|")
+    return text
+
+
+def md_table(headers, rows):
+    lines = ["| " + " | ".join(headers) + " |"]
+    lines.append("|" + "|".join(["---"] * len(headers)) + "|")
+    for row in rows:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
+
+
+def front_matter(title, description=None, **extra):
+    data = {"title": title, "custom_edit_url": EDIT_URL}
+    if description:
+        data["description"] = description
+    data.update(extra)
+    lines = ["---"]
+    for key, value in data.items():
+        lines.append("%s: %s" % (key, json.dumps(value)))
+    lines.append("---")
+    return "\n".join(lines)
+
+
+def import_partials(partials):
+    lines = []
+    for kind, partial in sorted(partials.items()):
+        lines.append("import %s from './%s';" % (_component_name(kind), partial))
+    return "\n".join(lines)
+
+
+def _component_name(kind):
+    return {"extra": "Extra", "debug": "DebugExtra"}[kind]
+
+
+def write_doc(doc, content):
+    path = os.path.join(CONTENT_DIR, doc_file(doc))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # Drop a stale page with the other extension (".md" <-> ".mdx")
+    for ext in (".md", ".mdx"):
+        other = os.path.join(CONTENT_DIR, doc + ext)
+        if other != path and os.path.isfile(other):
+            os.remove(other)
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write(content.rstrip() + "\n")
+
+
+#
+# Data
+#
 
 
 def install_platforms():
@@ -148,31 +304,26 @@ def is_compat_platform_and_framework(platform, framework):
     return framework in (p.frameworks or {}).keys()
 
 
-def generate_boards_table(boards, skip_columns=None):
-    columns = [
-        ("Name", ":ref:`board_{platform}_{id}`"),
-        ("Platform", ":ref:`platform_{platform}`"),
-        ("Debug", "{debug}"),
-        ("MCU", "{mcu}"),
-        ("Frequency", "{f_cpu}MHz"),
-        ("Flash", "{rom}"),
-        ("RAM", "{ram}"),
-    ]
-    lines = []
-    lines.append(
-        """
-.. list-table::
-    :header-rows:  1
-"""
-    )
+@functools.cache
+def debug_probe_title(tool):
+    path = os.path.join(CONTENT_DIR, debug_probe_doc(tool) + ".md")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fp:
+            match = re.search(r"^# (.+?)(?: \{#[^}]+\})?$", fp.read(), re.M)
+            if match:
+                return match.group(1)
+    return tool
 
-    # add header
-    for name, template in columns:
-        if skip_columns and name in skip_columns:
-            continue
-        prefix = "    * - " if name == "Name" else "      - "
-        lines.append(prefix + name)
 
+#
+# Content blocks
+#
+
+
+def generate_boards_table(from_doc, boards, skip_columns=None):
+    columns = ["Name", "Platform", "Debug", "MCU", "Frequency", "Flash", "RAM"]
+    columns = [c for c in columns if not skip_columns or c not in skip_columns]
+    rows = []
     for data in sorted(boards, key=lambda item: item["name"]):
         has_onboard_debug = data.get("debug") and any(
             t.get("onboard") for (_, t) in data["debug"]["tools"].items()
@@ -182,93 +333,59 @@ def generate_boards_table(boards, skip_columns=None):
             debug = "On-board"
         elif data.get("debug"):
             debug = "External"
-
-        variables = dict(
-            id=data["id"],
-            name=data["name"],
-            platform=data["platform"],
-            debug=debug,
-            mcu=data["mcu"].upper(),
-            f_cpu=int(data["fcpu"] / 1000000.0),
-            ram=fs.humanize_file_size(data["ram"]),
-            rom=fs.humanize_file_size(data["rom"]),
-        )
-
-        for name, template in columns:
-            if skip_columns and name in skip_columns:
-                continue
-            prefix = "    * - " if name == "Name" else "      - "
-            lines.append(prefix + template.format(**variables))
-
-    if lines:
-        lines.append("")
-
-    return lines
+        platform = PlatformFactory.new(data["platform"])
+        values = {
+            "Name": link(
+                from_doc, board_doc(data["platform"], data["id"]), data["name"]
+            ),
+            "Platform": link(from_doc, platform_doc(data["platform"]), platform.title),
+            "Debug": debug,
+            "MCU": md_escape(data["mcu"].upper(), table=True),
+            "Frequency": "%dMHz" % int(data["fcpu"] / 1000000.0),
+            "Flash": fs.humanize_file_size(data["rom"]),
+            "RAM": fs.humanize_file_size(data["ram"]),
+        }
+        rows.append([values[c] for c in columns])
+    return md_table(columns, rows)
 
 
-def generate_frameworks_contents(frameworks):
+def generate_frameworks_contents(from_doc, frameworks, level=2):
     if not frameworks:
         return []
-    lines = []
-    lines.append(
-        """
-Frameworks
-----------
-.. list-table::
-    :header-rows:  1
-
-    * - Name
-      - Description"""
-    )
+    rows = []
     known = set()
     for framework in get_frameworks():
         known.add(framework["name"])
         if framework["name"] not in frameworks:
             continue
-        lines.append(
-            """
-    * - :ref:`framework_{name}`
-      - {description}""".format(
-                **framework
-            )
+        rows.append(
+            [
+                link(from_doc, framework_doc(framework["name"]), framework["title"]),
+                md_escape(framework["description"], table=True),
+            ]
         )
     if set(frameworks) - known:
         click.secho("Unknown frameworks %s " % (set(frameworks) - known), fg="red")
-    return lines
+    return ["#" * level + " Frameworks", md_table(["Name", "Description"], rows)]
 
 
-def generate_platforms_contents(platforms):
+def generate_platforms_contents(from_doc, platforms, level=2):
     if not platforms:
         return []
-    lines = []
-    lines.append(
-        """
-Platforms
----------
-.. list-table::
-    :header-rows:  1
-
-    * - Name
-      - Description"""
-    )
-
+    rows = []
     for name in sorted(platforms):
         p = PlatformFactory.new(name)
-        lines.append(
-            """
-    * - :ref:`platform_{name}`
-      - {description}""".format(
-                name=p.name, description=p.description
-            )
+        rows.append(
+            [
+                link(from_doc, platform_doc(p.name), p.title),
+                md_escape(p.description, table=True),
+            ]
         )
-    return lines
+    return ["#" * level + " Platforms", md_table(["Name", "Description"], rows)]
 
 
-def generate_debug_contents(boards, skip_board_columns=None, extra_rst=None):
-    if not skip_board_columns:
-        skip_board_columns = []
-    skip_board_columns.append("Debug")
-    lines = []
+def generate_debug_contents(from_doc, boards, skip_board_columns=None, has_extra=False):
+    skip_board_columns = list(skip_board_columns or []) + ["Debug"]
     onboard_debug = [
         b
         for b in boards
@@ -277,144 +394,121 @@ def generate_debug_contents(boards, skip_board_columns=None, extra_rst=None):
     ]
     external_debug = [b for b in boards if b.get("debug") and b not in onboard_debug]
     if not onboard_debug and not external_debug:
-        return lines
+        return []
 
-    lines.append(
-        """
-Debugging
----------
-
-:ref:`piodebug` - "1-click" solution for debugging with a zero configuration.
-
-.. contents::
-    :local:
-"""
+    lines = [
+        "## Debugging",
+        "%s works with the boards below without extra configuration."
+        % ref(from_doc, "piodebug"),
+    ]
+    if has_extra:
+        lines.append("<%s />" % _component_name("debug"))
+    lines.extend(
+        [
+            "### Debug probes",
+            "Select a %s with the %s option in %s. Each board's page lists its "
+            "compatible probes."
+            % (
+                link(from_doc, "guides/debugging/index#debugging-tools", "debug probe"),
+                ref(from_doc, "projectconf_debug_tool"),
+                ref(from_doc, "projectconf"),
+            ),
+            ":::warning\n\nMost debug probes need a driver or udev rules. See the "
+            "probe's page for instructions.\n\n:::",
+        ]
     )
-    if extra_rst:
-        lines.append(".. include:: %s" % extra_rst)
-
-    lines.append(
-        """
-Tools & Debug Probes
-~~~~~~~~~~~~~~~~~~~~
-
-Supported debugging tools are listed in "Debug" column. For more detailed
-information, please scroll table by horizontal.
-You can switch between debugging :ref:`debugging_tools` using
-:ref:`projectconf_debug_tool` option in :ref:`projectconf`.
-
-.. warning::
-    You will need to install debug tool drivers depending on your system.
-    Please click on compatible debug tool below for the further instructions.
-"""
-    )
-
     if onboard_debug:
-        lines.append(
-            """
-On-Board Debug Tools
-^^^^^^^^^^^^^^^^^^^^
-
-Boards listed below have on-board debug probe and **ARE READY** for debugging!
-You do not need to use/buy external debug probe.
-"""
-        )
         lines.extend(
-            generate_boards_table(onboard_debug, skip_columns=skip_board_columns)
+            [
+                "#### Boards with an on-board debug probe",
+                "These boards are ready for debugging; no external probe is needed.",
+                generate_boards_table(
+                    from_doc, onboard_debug, skip_columns=skip_board_columns
+                ),
+            ]
         )
     if external_debug:
-        lines.append(
-            """
-External Debug Tools
-^^^^^^^^^^^^^^^^^^^^
-
-Boards listed below are compatible with :ref:`piodebug` but **DEPEND ON**
-external debug probe. They **ARE NOT READY** for debugging.
-Please click on board name for the further details.
-"""
-        )
         lines.extend(
-            generate_boards_table(external_debug, skip_columns=skip_board_columns)
+            [
+                "#### Boards that need an external debug probe",
+                "These boards support %s with an external debug probe. See each "
+                "board's page for the compatible probes." % ref(from_doc, "piodebug"),
+                generate_boards_table(
+                    from_doc, external_debug, skip_columns=skip_board_columns
+                ),
+            ]
         )
     return lines
 
 
-def generate_packages(platform, packages, is_embedded):
+def generate_packages(from_doc, platform, packages, is_embedded):
     if not packages:
-        return
-    lines = []
-    lines.append(
-        """
-Packages
---------
-"""
-    )
-    lines.append(
-        """.. list-table::
-    :header-rows:  1
-
-    * - Name
-      - Description"""
-    )
+        return []
+    rows = []
     for name, options in dict(sorted(packages.items())).items():
         if name == "toolchain-gccarmnoneeab":  # aceinna typo fix
             name = name + "i"
         package = REGCLIENT.get_package(
             "tool", options.get("owner", "platformio"), name
         )
-        lines.append(
-            """
-    * - `{name} <{url}>`__
-      - {description}""".format(
-                name=package["name"],
-                url=reg_package_url(
-                    "tool", package["owner"]["username"], package["name"]
-                ),
-                description=package["description"],
-            )
+        url = reg_package_url("tool", package["owner"]["username"], package["name"])
+        rows.append(
+            [
+                "[%s](%s)" % (md_escape(package["name"], table=True), url),
+                md_escape(package["description"], table=True),
+            ]
         )
+    lines = ["## Packages", md_table(["Name", "Description"], rows)]
 
     if is_embedded:
-        lines.append(
-            """
-.. warning::
-    **Linux Users**:
-
-        * Install "udev" rules :ref:`platformio_udev_rules`
-        * Raspberry Pi users, please read this article
-          `Enable serial port on Raspberry Pi <https://hallard.me/enable-serial-port-on-raspberry-pi/>`__.
-"""
-        )
-
         if platform == "teensy":
-            lines.append(
-                """
-    **Windows Users:**
-
-        Teensy programming uses only Windows built-in HID
-        drivers. When Teensy is programmed to act as a USB Serial device,
-        Windows XP, Vista, 7 and 8 require `this serial driver
-        <http://www.pjrc.com/teensy/serial_install.exe>`_
-        is needed to access the COM port your program uses. No special driver
-        installation is necessary on Windows 10.
-"""
+            windows = (
+                "Teensy programming uses only Windows built-in HID drivers. When "
+                "Teensy is programmed to act as a USB Serial device, Windows XP, "
+                "Vista, 7 and 8 require [this serial driver]"
+                "(http://www.pjrc.com/teensy/serial_install.exe) is needed to access "
+                "the COM port your program uses. No special driver installation is "
+                "necessary on Windows 10."
             )
         else:
-            lines.append(
-                """
-    **Windows Users:**
+            windows = "Install the USB driver from the board manufacturer, if needed."
+        lines.append(
+            ":::warning\n\n"
+            "**Linux:**\n\n"
+            "- Install the %s.\n"
+            "- On a Raspberry Pi, [enable the serial port]"
+            "(https://hallard.me/enable-serial-port-on-raspberry-pi/).\n\n"
+            "**Windows:**\n\n"
+            "%s\n\n"
+            ":::" % (ref(from_doc, "platformio_udev_rules"), windows)
+        )
+    return lines
 
-        Please check that you have a correctly installed USB driver from board
-        manufacturer
-"""
-            )
 
-    return "\n".join(lines)
+def generate_boards_by_vendor(from_doc, boards, skip_columns=None):
+    vendors = {}
+    for board in boards:
+        vendors.setdefault(board["vendor"], []).append(board)
+    lines = [
+        "## Boards",
+        "To list the boards from the command line, use %s."
+        % ref(from_doc, "cmd_boards"),
+    ]
+    for vendor, items in sorted(vendors.items()):
+        lines.append("### %s" % md_escape(vendor))
+        lines.append(generate_boards_table(from_doc, items, skip_columns=skip_columns))
+    return lines
 
 
-def generate_platform(pkg, rst_dir):
+#
+# Pages
+#
+
+
+def generate_platform(pkg):
     owner = pkg.metadata.spec.owner
     name = pkg.metadata.name
+    doc = platform_doc(name)
     print("Processing platform: %s" % name)
 
     compatible_boards = [
@@ -423,177 +517,133 @@ def generate_platform(pkg, rst_dir):
         if name == board["platform"]
     ]
 
-    lines = []
-    lines.append(RST_COPYRIGHT)
-
     p = PlatformFactory.new(name)
     assert p.repository_url.endswith(".git")
     github_url = p.repository_url[:-4]
     registry_url = reg_package_url("platform", owner, name)
+    partials = partials_for(doc)
 
-    lines.append(".. _platform_%s:" % name)
-    lines.append("")
-
-    lines.append(p.title)
-    lines.append("=" * len(p.title))
-    lines.append("")
-    lines.append(":Registry:")
-    lines.append("  `%s <%s>`__" % (registry_url, registry_url))
-    lines.append(":Configuration:")
-    lines.append("  :ref:`projectconf_env_platform` = ``%s/%s``" % (owner, name))
-    lines.append("")
-    lines.append(p.description)
+    lines = [
+        front_matter(
+            p.title,
+            "The %s development platform for PlatformIO: configuration, "
+            "frameworks, packages, debugging and boards." % p.title,
+        )
+    ]
+    if partials:
+        lines.append(import_partials(partials))
+    lines.append("# %s" % md_escape(p.title))
     lines.append(
-        """
-For more detailed information please visit `vendor site <%s>`_."""
-        % campaign_url(p.homepage)
+        "**Registry:** [%s](%s)  \n**Configuration:** %s = `%s/%s`"
+        % (
+            registry_url,
+            registry_url,
+            ref(doc, "projectconf_env_platform"),
+            owner,
+            name,
+        )
     )
+    lines.append(md_escape(p.description))
     lines.append(
-        """
-.. contents:: Contents
-    :local:
-    :depth: 1
-"""
+        "Vendor website: [%s](%s)."
+        % (urlparse(p.homepage).netloc or p.homepage, campaign_url(p.homepage))
     )
 
-    #
-    # Extra
-    #
-    if os.path.isfile(os.path.join(rst_dir, "%s_extra.rst" % name)):
-        lines.append(".. include:: %s_extra.rst" % p.name)
+    if "extra" in partials:
+        lines.append("<%s />" % _component_name("extra"))
 
-    #
     # Examples
-    #
+    lines.append("## Examples")
     lines.append(
-        """
-Examples
---------
-
-Examples are listed from `%s development platform repository <%s>`_:
-"""
-        % (p.title, campaign_url("%s/tree/master/examples" % github_url))
+        "Example projects from the [%s platform repository](%s):"
+        % (md_escape(p.title), campaign_url("%s/tree/master/examples" % github_url))
     )
     examples_dir = os.path.join(p.get_dir(), "examples")
+    examples = []
     if os.path.isdir(examples_dir):
         for eitem in os.listdir(examples_dir):
             example_dir = os.path.join(examples_dir, eitem)
             if not os.path.isdir(example_dir) or not os.listdir(example_dir):
                 continue
             url = "%s/tree/master/examples/%s" % (github_url, eitem)
-            lines.append("* `%s <%s>`_" % (eitem, campaign_url(url)))
+            examples.append("- [%s](%s)" % (md_escape(eitem), campaign_url(url)))
+    if examples:
+        lines.append("\n".join(examples))
 
-    #
     # Debugging
-    #
     if compatible_boards:
         lines.extend(
             generate_debug_contents(
+                doc,
                 compatible_boards,
                 skip_board_columns=["Platform"],
-                extra_rst="%s_debug.rst" % name
-                if os.path.isfile(os.path.join(rst_dir, "%s_debug.rst" % name))
-                else None,
+                has_extra="debug" in partials,
             )
         )
 
-    #
     # Development version of dev/platform
-    #
+    board = "board = ...\n" if p.is_embedded() else ""
+    lines.append("## Stable and upstream versions")
     lines.append(
-        """
-Stable and upstream versions
-----------------------------
-
-You can switch between `stable releases <{github_url}/releases>`__
-of {title} development platform and the latest upstream version using
-:ref:`projectconf_env_platform` option in :ref:`projectconf` as described below.
-
-Stable
-~~~~~~
-
-.. code-block:: ini
-
-    ; Latest stable version, NOT recommended
-    ; Pin the version as shown below
-    [env:latest_stable]
-    platform = {name}
-    {board}
-    ; Specific version
-    [env:custom_stable]
-    platform = {name}@x.y.z
-    {board}
-Upstream
-~~~~~~~~
-
-.. code-block:: ini
-
-    [env:upstream_develop]
-    platform = {github_url}.git
-    {board}""".format(
-            name=p.name,
-            title=p.title,
-            github_url=github_url,
-            board="board = ...\n" if p.is_embedded() else "",
+        "Choose between the [stable releases](%s/releases) of the %s platform and "
+        "its latest upstream version with the %s option in %s."
+        % (
+            github_url,
+            md_escape(p.title),
+            ref(doc, "projectconf_env_platform"),
+            ref(doc, "projectconf"),
         )
     )
+    lines.append("### Stable")
+    lines.append(
+        "```ini\n"
+        "; Latest stable version, NOT recommended\n"
+        "; Pin the version as shown below\n"
+        "[env:latest_stable]\n"
+        "platform = {name}\n"
+        "{board}\n"
+        "; Specific version\n"
+        "[env:custom_stable]\n"
+        "platform = {name}@x.y.z\n"
+        "{board}"
+        "```".format(name=p.name, board=board)
+    )
+    lines.append("### Upstream")
+    lines.append(
+        "```ini\n"
+        "[env:upstream_develop]\n"
+        "platform = {github_url}.git\n"
+        "{board}"
+        "```".format(github_url=github_url, board=board)
+    )
 
-    #
-    # Packages
-    #
-    _packages_content = generate_packages(name, p.packages, p.is_embedded())
-    if _packages_content:
-        lines.append(_packages_content)
+    lines.extend(generate_packages(doc, name, p.packages, p.is_embedded()))
 
-    #
     # Frameworks
-    #
-    compatible_frameworks = []
-    for framework in get_frameworks():
-        if is_compat_platform_and_framework(name, framework["name"]):
-            compatible_frameworks.append(framework["name"])
-    lines.extend(generate_frameworks_contents(compatible_frameworks))
+    compatible_frameworks = [
+        framework["name"]
+        for framework in get_frameworks()
+        if is_compat_platform_and_framework(name, framework["name"])
+    ]
+    lines.extend(generate_frameworks_contents(doc, compatible_frameworks))
 
-    #
     # Boards
-    #
     if compatible_boards:
-        vendors = {}
-        for board in compatible_boards:
-            if board["vendor"] not in vendors:
-                vendors[board["vendor"]] = []
-            vendors[board["vendor"]].append(board)
-
-        lines.append(
-            """
-Boards
-------
-
-.. note::
-    * You can list pre-configured boards by :ref:`cmd_boards` command
-    * For more detailed ``board`` information please scroll the tables below by
-      horizontally.
-"""
+        lines.extend(
+            generate_boards_by_vendor(doc, compatible_boards, skip_columns=["Platform"])
         )
 
-        for vendor, boards in sorted(vendors.items()):
-            lines.append(str(vendor))
-            lines.append("~" * len(vendor))
-            lines.extend(generate_boards_table(boards, skip_columns=["Platform"]))
-
-    return "\n".join(lines)
+    write_doc(doc, "\n\n".join(lines))
 
 
 def update_platform_docs():
-    platforms_dir = os.path.join(DOCS_ROOT_DIR, "platforms")
     for pkg in PlatformPackageManager().get_installed():
-        rst_path = os.path.join(platforms_dir, "%s.rst" % pkg.metadata.name)
-        with open(rst_path, "w") as f:
-            f.write(generate_platform(pkg, platforms_dir))
+        generate_platform(pkg)
 
 
-def generate_framework(type_, framework, rst_dir=None):
+def generate_framework(type_, framework):
     print("Processing framework: %s" % type_)
+    doc = framework_doc(type_)
 
     compatible_platforms = [
         pkg
@@ -605,166 +655,104 @@ def generate_framework(type_, framework, rst_dir=None):
         for board in PlatformPackageManager().get_installed_boards()
         if type_ in board["frameworks"]
     ]
+    partials = partials_for(doc)
 
-    lines = []
-
-    lines.append(RST_COPYRIGHT)
-    lines.append(".. _framework_%s:" % type_)
-    lines.append("")
-
-    lines.append(framework["title"])
-    lines.append("=" * len(framework["title"]))
-    lines.append("")
-    lines.append(":Configuration:")
-    lines.append("  :ref:`projectconf_env_framework` = ``%s``" % type_)
-    lines.append("")
-    lines.append(framework["description"])
+    lines = [
+        front_matter(
+            framework["title"],
+            "The %s framework in PlatformIO: configuration, platforms, debugging "
+            "and boards." % framework["title"],
+        )
+    ]
+    if partials:
+        lines.append(import_partials(partials))
+    lines.append("# %s" % md_escape(framework["title"]))
     lines.append(
-        """
-.. contents:: Contents
-    :local:
-    :depth: 1"""
+        "**Configuration:** %s = `%s`" % (ref(doc, "projectconf_env_framework"), type_)
     )
+    lines.append(md_escape(framework["description"]))
 
-    # Extra
-    if os.path.isfile(os.path.join(rst_dir, "%s_extra.rst" % type_)):
-        lines.append(".. include:: %s_extra.rst" % type_)
+    if "extra" in partials:
+        lines.append("<%s />" % _component_name("extra"))
 
     if compatible_platforms:
-        # Platforms
         lines.extend(
             generate_platforms_contents(
-                [pkg.metadata.name for pkg in compatible_platforms]
+                doc, [pkg.metadata.name for pkg in compatible_platforms]
             )
         )
-
-        # examples
-        lines.append(
-            """
-Examples
---------
-"""
-        )
+        lines.append("## Examples")
+        examples = []
         for pkg in compatible_platforms:
             p = PlatformFactory.new(pkg)
-            lines.append(
-                "* `%s for %s <%s>`_"
+            examples.append(
+                "- [%s for %s](%s)"
                 % (
-                    framework["title"],
-                    p.title,
+                    md_escape(framework["title"]),
+                    md_escape(p.title),
                     campaign_url("%s/tree/master/examples" % p.repository_url[:-4]),
                 )
             )
+        lines.append("\n".join(examples))
 
-    #
-    # Debugging
-    #
     if compatible_boards:
         lines.extend(
             generate_debug_contents(
-                compatible_boards,
-                extra_rst="%s_debug.rst" % type_
-                if os.path.isfile(os.path.join(rst_dir, "%s_debug.rst" % type_))
-                else None,
+                doc, compatible_boards, has_extra="debug" in partials
             )
         )
+        lines.extend(generate_boards_by_vendor(doc, compatible_boards))
 
-    #
-    # Boards
-    #
-    if compatible_boards:
-        vendors = {}
-        for board in compatible_boards:
-            if board["vendor"] not in vendors:
-                vendors[board["vendor"]] = []
-            vendors[board["vendor"]].append(board)
-        lines.append(
-            """
-Boards
-------
-
-.. note::
-    * You can list pre-configured boards by :ref:`cmd_boards` command
-    * For more detailed ``board`` information please scroll the tables below by horizontally.
-"""
-        )
-        for vendor, boards in sorted(vendors.items()):
-            lines.append(str(vendor))
-            lines.append("~" * len(vendor))
-            lines.extend(generate_boards_table(boards))
-    return "\n".join(lines)
+    write_doc(doc, "\n\n".join(lines))
 
 
 def update_framework_docs():
-    frameworks_dir = os.path.join(DOCS_ROOT_DIR, "frameworks")
     for framework in get_frameworks():
-        name = framework["name"]
-        rst_path = os.path.join(frameworks_dir, "%s.rst" % name)
-        with open(rst_path, "w") as f:
-            f.write(generate_framework(name, framework, frameworks_dir))
+        generate_framework(framework["name"], framework)
 
 
 def update_boards():
     print("Updating boards...")
-    lines = []
-
-    lines.append(RST_COPYRIGHT)
-    lines.append(".. _boards:")
-    lines.append("")
-
-    lines.append("Boards")
-    lines.append("======")
-
+    doc = "hardware/boards/index"
+    lines = [
+        front_matter(
+            "Boards",
+            "All boards supported by PlatformIO, grouped by development platform.",
+        )
+    ]
+    lines.append("# Boards")
     lines.append(
-        """
-Rapid Embedded Development, Continuous and IDE integration in a few
-steps with PlatformIO thanks to built-in project generator for the most
-popular embedded boards and IDEs.
-
-.. note::
-    * You can list pre-configured boards by :ref:`cmd_boards` command
-    * For more detailed ``board`` information please scroll tables below by horizontal.
-"""
+        "Every board PlatformIO supports, grouped by development platform. Each "
+        "board page shows the board ID to use in the %s option, the hardware "
+        "specification, and the upload and debugging options."
+        % ref(doc, "projectconf_env_board")
+    )
+    lines.append(
+        "To search boards from the command line, use %s." % ref(doc, "cmd_boards")
     )
 
     platforms = {}
     installed_boards = PlatformPackageManager().get_installed_boards()
     for data in installed_boards:
-        platform = data["platform"]
-        if platform in platforms:
-            platforms[platform].append(data)
-        else:
-            platforms[platform] = [data]
+        platforms.setdefault(data["platform"], []).append(data)
 
     for platform, boards in sorted(platforms.items()):
         p = PlatformFactory.new(platform)
-        lines.append(p.title)
-        lines.append("-" * len(p.title))
+        lines.append("## %s" % md_escape(p.title))
         lines.append(
-            """
-.. toctree::
-    :maxdepth: 1
-        """
+            "\n".join(
+                "- %s" % link(doc, board_doc(platform, board["id"]), board["name"])
+                for board in sorted(boards, key=lambda item: item["name"])
+            )
         )
-        for board in sorted(boards, key=lambda item: item["name"]):
-            lines.append("    %s/%s" % (platform, board["id"]))
-        lines.append("")
+    write_doc(doc, "\n\n".join(lines))
 
-    emboards_rst = os.path.join(DOCS_ROOT_DIR, "boards", "index.rst")
-    with open(emboards_rst, "w") as f:
-        f.write("\n".join(lines))
-
-    # individual board page
     for data in installed_boards:
-        rst_path = os.path.join(
-            DOCS_ROOT_DIR, "boards", data["platform"], "%s.rst" % data["id"]
-        )
-        if not os.path.isdir(os.path.dirname(rst_path)):
-            os.makedirs(os.path.dirname(rst_path))
-        update_embedded_board(rst_path, data)
+        update_embedded_board(data)
 
 
-def update_embedded_board(rst_path, board):
+def update_embedded_board(board):
+    doc = board_doc(board["platform"], board["id"])
     platform = PlatformFactory.new(board["platform"])
     board_config = platform.board_config(board["id"])
 
@@ -776,194 +764,177 @@ def update_embedded_board(rst_path, board):
 
     variables = dict(
         id=board["id"],
-        name=board["name"],
+        name=md_escape(board["name"]),
         platform=board["platform"],
-        platform_description=platform.description,
-        url=campaign_url(board["url"]),
         mcu=board_config.get("build", {}).get("mcu", ""),
-        mcu_upper=board["mcu"].upper(),
         f_cpu=board["fcpu"],
-        f_cpu_mhz=int(int(board["fcpu"]) / 1000000),
-        ram=fs.humanize_file_size(board["ram"]),
-        rom=fs.humanize_file_size(board["rom"]),
-        vendor=board["vendor"],
-        board_manifest_url=board_manifest_url,
         upload_protocol=board_config.get("upload.protocol", ""),
     )
 
-    lines = [RST_COPYRIGHT]
-    lines.append(".. _board_{platform}_{id}:".format(**variables))
-    lines.append("")
-    lines.append(board["name"])
-    lines.append("=" * len(board["name"]))
+    lines = [
+        front_matter(
+            board["name"],
+            "%s (%s, %dMHz, %s flash, %s RAM): PlatformIO board ID, configuration, "
+            "uploading and debugging."
+            % (
+                board["name"],
+                board["mcu"].upper(),
+                int(int(board["fcpu"]) / 1000000),
+                fs.humanize_file_size(board["rom"]),
+                fs.humanize_file_size(board["ram"]),
+            ),
+            displayed_sidebar="hardware",
+        )
+    ]
+    lines.append("# %s" % md_escape(board["name"]))
+    lines.append("## Hardware")
     lines.append(
-        """
-.. contents::
-
-Hardware
---------
-
-Platform :ref:`platform_{platform}`: {platform_description}
-
-.. list-table::
-
-  * - **Microcontroller**
-    - {mcu_upper}
-  * - **Frequency**
-    - {f_cpu_mhz:d}MHz
-  * - **Flash**
-    - {rom}
-  * - **RAM**
-    - {ram}
-  * - **Vendor**
-    - `{vendor} <{url}>`__
-""".format(
-            **variables
+        "Platform %s: %s"
+        % (
+            link(doc, platform_doc(board["platform"]), platform.title),
+            md_escape(platform.description),
+        )
+    )
+    lines.append(
+        md_table(
+            ["Specification", "Value"],
+            [
+                ["**Microcontroller**", md_escape(board["mcu"].upper(), table=True)],
+                ["**Frequency**", "%dMHz" % int(int(board["fcpu"]) / 1000000)],
+                ["**Flash**", fs.humanize_file_size(board["rom"])],
+                ["**RAM**", fs.humanize_file_size(board["ram"])],
+                [
+                    "**Vendor**",
+                    "[%s](%s)"
+                    % (
+                        md_escape(board["vendor"], table=True),
+                        campaign_url(board["url"]),
+                    ),
+                ],
+            ],
         )
     )
 
-    #
     # Configuration
-    #
+    lines.append("## Configuration")
     lines.append(
-        """
-Configuration
--------------
-
-Please use ``{id}`` ID for :ref:`projectconf_env_board` option in :ref:`projectconf`:
-
-.. code-block:: ini
-
-  [env:{id}]
-  platform = {platform}
-  board = {id}
-
-You can override default {name} settings per build environment using
-``board_***`` option, where ``***`` is a JSON object path from
-board manifest `{id}.json <{board_manifest_url}>`_. For example,
-``board_build.mcu``, ``board_build.f_cpu``, etc.
-
-.. code-block:: ini
-
-  [env:{id}]
-  platform = {platform}
-  board = {id}
-
-  ; change microcontroller
-  board_build.mcu = {mcu}
-
-  ; change MCU frequency
-  board_build.f_cpu = {f_cpu}L
-""".format(
+        "Use the board ID `%s` in the %s option of %s:"
+        % (board["id"], ref(doc, "projectconf_env_board"), ref(doc, "projectconf"))
+    )
+    lines.append(
+        "```ini\n[env:{id}]\nplatform = {platform}\nboard = {id}\n```".format(
             **variables
         )
     )
+    lines.append(
+        "To override a setting of the board manifest [{id}.json]({url}) in a project "
+        "environment, use an option named `board_` followed by the setting's JSON "
+        "path, for example `board_build.mcu` or `board_build.f_cpu`:".format(
+            url=board_manifest_url, **variables
+        )
+    )
+    lines.append(
+        "```ini\n"
+        "[env:{id}]\n"
+        "platform = {platform}\n"
+        "board = {id}\n"
+        "\n"
+        "; change microcontroller\n"
+        "board_build.mcu = {mcu}\n"
+        "\n"
+        "; change MCU frequency\n"
+        "board_build.f_cpu = {f_cpu}L\n"
+        "```".format(**variables)
+    )
 
-    #
     # Uploading
-    #
     upload_protocols = board_config.get("upload.protocols", [])
     if len(upload_protocols) > 1:
+        lines.append("## Uploading")
+        lines.append("%s supports these upload protocols:" % variables["name"])
         lines.append(
-            """
-Uploading
----------
-%s supports the following uploading protocols:
-"""
-            % board["name"]
+            "\n".join("- `%s`" % protocol for protocol in sorted(upload_protocols))
         )
-        for protocol in sorted(upload_protocols):
-            lines.append("* ``%s``" % protocol)
+        lines.append("The default is `%s`." % variables["upload_protocol"])
         lines.append(
-            """
-Default protocol is ``%s``"""
-            % variables["upload_protocol"]
+            "To use another one, set the %s option:"
+            % ref(doc, "projectconf_upload_protocol")
         )
         lines.append(
-            """
-You can change upload protocol using :ref:`projectconf_upload_protocol` option:
-
-.. code-block:: ini
-
-  [env:{id}]
-  platform = {platform}
-  board = {id}
-
-  upload_protocol = {upload_protocol}
-""".format(
-                **variables
-            )
+            "```ini\n"
+            "[env:{id}]\n"
+            "platform = {platform}\n"
+            "board = {id}\n"
+            "\n"
+            "upload_protocol = {upload_protocol}\n"
+            "```".format(**variables)
         )
 
-    #
     # Debugging
-    #
-    lines.append("Debugging")
-    lines.append("---------")
+    lines.append("## Debugging")
     if not board.get("debug"):
         lines.append(
-            ":ref:`piodebug` currently does not support {name} board.".format(
-                **variables
-            )
+            "%s does not support the %s yet."
+            % (ref(doc, "piodebug"), variables["name"])
         )
     else:
         default_debug_tool = board_config.get_debug_tool_name()
         has_onboard_debug = any(
             t.get("onboard") for (_, t) in board["debug"]["tools"].items()
         )
-        lines.append(
-            """
-:ref:`piodebug` - "1-click" solution for debugging with a zero configuration.
-
-.. warning::
-    You will need to install debug tool drivers depending on your system.
-    Please click on compatible debug tool below for the further
-    instructions and configuration information.
-
-You can switch between debugging :ref:`debugging_tools` using
-:ref:`projectconf_debug_tool` option in :ref:`projectconf`.
-"""
-        )
         if has_onboard_debug:
             lines.append(
-                "{name} has on-board debug probe and **IS READY** for "
-                "debugging. You don't need to use/buy external debug probe.".format(
-                    **variables
-                )
+                "The {name} has an on-board debug probe: {debug} works without extra "
+                "hardware.".format(debug=ref(doc, "piodebug"), **variables)
             )
         else:
             lines.append(
-                "{name} does not have on-board debug probe and **IS NOT "
-                "READY** for debugging. You will need to use/buy one of "
-                "external probe listed below.".format(**variables)
+                "The {name} has no on-board debug probe: {debug} needs one of the "
+                "external probes below.".format(debug=ref(doc, "piodebug"), **variables)
             )
         lines.append(
-            """
-.. list-table::
-  :header-rows:  1
-
-  * - Compatible Tools
-    - On-board
-    - Default"""
+            "Select the probe with the %s option in %s. If you do not set it, the "
+            "probe marked as default is used."
+            % (ref(doc, "projectconf_debug_tool"), ref(doc, "projectconf"))
         )
+        lines.append(
+            ":::warning\n\nMost debug probes need a driver or udev rules. See the "
+            "probe's page for instructions.\n\n:::"
+        )
+        rows = []
         for tool_name, tool_data in sorted(board["debug"]["tools"].items()):
-            lines.append(
-                """  * - {tool}
-    - {onboard}
-    - {default}""".format(
-                    tool=f"``{tool_name}``"
-                    if tool_name in SKIP_DEBUG_TOOLS
-                    else f":ref:`debugging_tool_{tool_name}`",
-                    onboard="Yes" if tool_data.get("onboard") else "",
-                    default="Yes" if tool_name == default_debug_tool else "",
-                )
+            rows.append(
+                [
+                    (
+                        "`%s`" % tool_name
+                        if tool_name in SKIP_DEBUG_TOOLS
+                        else link(
+                            doc,
+                            debug_probe_doc(tool_name),
+                            debug_probe_title(tool_name),
+                        )
+                    ),
+                    "Yes" if tool_data.get("onboard") else "",
+                    "Yes" if tool_name == default_debug_tool else "",
+                ]
             )
+        lines.append(md_table(["Compatible probes", "On-board", "Default"], rows))
 
     if board["frameworks"]:
-        lines.extend(generate_frameworks_contents(board["frameworks"]))
+        lines.extend(generate_frameworks_contents(doc, board["frameworks"]))
 
-    with open(rst_path, "w") as f:
-        f.write("\n".join(lines))
+    write_doc(doc, "\n\n".join(lines))
+
+
+def replace_generated_tail(doc, lines):
+    path = os.path.join(CONTENT_DIR, doc_file(doc))
+    with open(path, encoding="utf-8") as fp:
+        content = fp.read()
+    if GENERATED_MARKER not in content:
+        raise click.ClickException("%s has no %s marker" % (path, GENERATED_MARKER))
+    head = content[: content.index(GENERATED_MARKER) + len(GENERATED_MARKER)]
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write(head + "\n\n" + "\n\n".join(lines).rstrip() + "\n")
 
 
 def update_debugging():
@@ -978,58 +949,30 @@ def update_debugging():
 
         for tool in data["debug"]["tools"]:
             tool = str(tool)
-            if tool not in tool_to_platforms:
-                tool_to_platforms[tool] = []
-            tool_to_platforms[tool].append(data["platform"])
-            if tool not in tool_to_boards:
-                tool_to_boards[tool] = []
-            tool_to_boards[tool].append(data["id"])
+            tool_to_platforms.setdefault(tool, []).append(data["platform"])
+            tool_to_boards.setdefault(tool, []).append(data["id"])
 
         platforms.append(data["platform"])
         frameworks.extend(data["frameworks"])
-        vendor = data["vendor"]
-        if vendor in vendors:
-            vendors[vendor].append(data)
-        else:
-            vendors[vendor] = [data]
+        vendors.setdefault(data["vendor"], []).append(data)
 
     platforms = sorted(set(platforms))
     frameworks = sorted(set(frameworks))
 
-    lines = [".. _debugging_platforms:"]
-    lines.extend(generate_platforms_contents(platforms))
-    lines.extend(generate_frameworks_contents(frameworks))
-
-    # Boards
-    lines.append(
-        """
-Boards
-------
-
-.. note::
-    For more detailed ``board`` information please scroll tables below by horizontal.
-"""
-    )
+    doc = "guides/debugging/index"
+    lines = ['<a id="debugging-platforms"></a>']
+    lines.extend(generate_platforms_contents(doc, platforms))
+    lines.extend(generate_frameworks_contents(doc, frameworks))
+    lines.append("## Boards")
     for vendor, boards in sorted(vendors.items()):
-        lines.append(str(vendor))
-        lines.append("~" * len(vendor))
-        lines.extend(generate_boards_table(boards))
-
-    # save
-    with open(
-        os.path.join(fs.get_source_dir(), "..", "docs", "plus", "debugging.rst"), "r+"
-    ) as fp:
-        content = fp.read()
-        fp.seek(0)
-        fp.truncate()
-        fp.write(
-            content[: content.index(".. _debugging_platforms:")] + "\n".join(lines)
-        )
+        lines.append("### %s" % md_escape(vendor))
+        lines.append(generate_boards_table(doc, boards))
+    replace_generated_tail(doc, lines)
 
     # Debug tools
     for tool, platforms in tool_to_platforms.items():
-        tool_path = os.path.join(DOCS_ROOT_DIR, "plus", "debug-tools", "%s.rst" % tool)
-        if not os.path.isfile(tool_path):
+        doc = debug_probe_doc(tool)
+        if not os.path.isfile(os.path.join(CONTENT_DIR, doc + ".md")):
             if tool in SKIP_DEBUG_TOOLS:
                 click.secho("Skipped debug tool `%s`" % tool, fg="yellow")
             else:
@@ -1037,40 +980,25 @@ Boards
             continue
         platforms = sorted(set(platforms))
 
-        lines = [".. begin_platforms"]
-        lines.extend(generate_platforms_contents(platforms))
+        lines = generate_platforms_contents(doc, platforms)
         tool_frameworks = []
         for platform in platforms:
             for framework in frameworks:
                 if is_compat_platform_and_framework(platform, framework):
                     tool_frameworks.append(framework)
-        lines.extend(generate_frameworks_contents(tool_frameworks))
-
+        lines.extend(generate_frameworks_contents(doc, tool_frameworks))
+        lines.append("## Boards")
         lines.append(
-            """
-Boards
-------
-
-.. note::
-    For more detailed ``board`` information please scroll tables below by horizontal.
-"""
-        )
-        lines.extend(
             generate_boards_table(
+                doc,
                 [
                     b
                     for b in PlatformPackageManager().get_installed_boards()
                     if b["id"] in tool_to_boards[tool]
                 ],
-                skip_columns=None,
             )
         )
-
-        with open(tool_path, "r+") as fp:
-            content = fp.read()
-            fp.seek(0)
-            fp.truncate()
-            fp.write(content[: content.index(".. begin_platforms")] + "\n".join(lines))
+        replace_generated_tail(doc, lines)
 
 
 def update_project_examples():
@@ -1080,7 +1008,7 @@ def update_project_examples():
 {description}
 
 * [Home](https://platformio.org/platforms/{name}) (home page in PlatformIO Registry)
-* [Documentation](https://docs.platformio.org/page/platforms/{name}.html) (advanced usage, packages, boards, frameworks, etc.)
+* [Documentation](https://docs.piolabs.com/hardware/platforms/{slug}) (advanced usage, packages, boards, frameworks, etc.)
 
 # Examples
 
@@ -1092,7 +1020,7 @@ def update_project_examples():
 {description}
 
 * [Home](https://platformio.org/frameworks/{name}) (home page in PlatformIO Registry)
-* [Documentation](https://docs.platformio.org/page/frameworks/{name}.html)
+* [Documentation](https://docs.piolabs.com/hardware/frameworks/{slug})
 
 # Examples
 
@@ -1126,6 +1054,7 @@ def update_project_examples():
             fp.write(
                 platform_readme_tpl.format(
                     name=p.name,
+                    slug=slugify(p.name),
                     title=p.title,
                     description=p.description,
                     examples="\n".join(examples_md_lines),
@@ -1163,22 +1092,22 @@ def update_project_examples():
             fp.write(
                 framework_readme_tpl.format(
                     name=framework["name"],
+                    slug=slugify(framework["name"]),
                     title=framework["title"],
                     description=framework["description"],
                     examples="\n".join(framework_examples_md_lines[framework["name"]]),
                 )
             )
         url = campaign_url(
-            "https://docs.platformio.org/en/latest/frameworks/%s.html#examples"
-            % framework["name"],
+            "https://docs.piolabs.com/hardware/frameworks/%s#examples"
+            % slugify(framework["name"]),
             source="github",
             medium="examples",
         )
         frameworks.append("* [%s](%s)" % (framework["title"], url))
 
     with open(os.path.join(project_examples_dir, "README.md"), "w") as fp:
-        fp.write(
-            """# PlatformIO Project Examples
+        fp.write("""# PlatformIO Project Examples
 
 - [Development platforms](#development-platforms):
   - [Embedded](#embedded)
@@ -1198,9 +1127,7 @@ def update_project_examples():
 ## Frameworks
 
 %s
-"""
-            % ("\n".join(embedded), "\n".join(desktop), "\n".join(frameworks))
-        )
+""" % ("\n".join(embedded), "\n".join(desktop), "\n".join(frameworks)))
 
 
 def main():
