@@ -11,7 +11,7 @@ format:
 	uv run black ./tests
 
 codespell:
-	uv run codespell --skip "./build,./docs,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
+	uv run codespell --skip "./build,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
 
 test:
 	uv run pytest --verbose -m "not integration" -n auto --dist=loadscope tests --ignore tests/test_examples.py
