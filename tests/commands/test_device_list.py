@@ -76,3 +76,36 @@ def test_mdns_zeroconf_import_fails_after_install(monkeypatch):
     message = str(excinfo.value)
     assert "import of zeroconf halted" in message
     assert message.endswith("-m pip install zeroconf")
+
+
+def test_logical_devices_wmic_failure_falls_back_to_fsutil(monkeypatch):
+    calls = []
+
+    def _exec_command(args, **_):
+        calls.append(args[0])
+        if args[0] == "wmic":
+            # broken WMI: wmic prints the failure to stderr and exits non-zero
+            return {"out": "", "err": "Invalid namespace", "returncode": -2147217408}
+        return {"out": "Drives: C:\\ D:\\", "err": "", "returncode": 0}
+
+    monkeypatch.setattr(util, "IS_WINDOWS", True)
+    monkeypatch.setattr(proc, "exec_command", _exec_command)
+    assert util.list_logical_devices() == [
+        {"path": "C:\\", "name": None},
+        {"path": "D:\\", "name": None},
+    ]
+    assert calls == ["wmic", "fsutil"]
+
+
+def test_logical_devices_wmic_success(monkeypatch):
+    out = "Name  VolumeName\nC:    System\nD:\n"
+    monkeypatch.setattr(util, "IS_WINDOWS", True)
+    monkeypatch.setattr(
+        proc,
+        "exec_command",
+        lambda *_, **__: {"out": out, "err": "", "returncode": 0},
+    )
+    assert util.list_logical_devices() == [
+        {"path": "C:\\", "name": "System"},
+        {"path": "D:\\", "name": None},
+    ]
