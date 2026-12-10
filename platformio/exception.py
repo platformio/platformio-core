@@ -69,6 +69,13 @@ class GetSerialPortsError(PlatformioException):
     MESSAGE = "No implementation for your platform ('{0}') available"
 
 
+class MissingZeroconfError(UserSideException):
+    MESSAGE = (
+        "The `zeroconf` package needed to list mDNS services is not available:\n"
+        "{0}\nInstall it manually and try again: {1}"
+    )
+
+
 class GetLatestVersionError(PlatformioException):
     MESSAGE = "Can not retrieve the latest PlatformIO version"
 

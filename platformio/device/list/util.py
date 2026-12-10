@@ -15,6 +15,8 @@
 import json
 import os
 import re
+import shlex
+import subprocess
 import time
 from glob import glob
 
@@ -85,12 +87,22 @@ def list_mdns_services():
     try:
         import zeroconf  # pylint: disable=import-outside-toplevel
     except ImportError:
-        result = proc.exec_command(
-            [proc.get_pythonexe_path(), "-m", "pip", "install", "zeroconf"]
+        pip_install = [proc.get_pythonexe_path(), "-m", "pip", "install", "zeroconf"]
+        manual_command = (
+            subprocess.list2cmdline(pip_install)
+            if IS_WINDOWS
+            else shlex.join(pip_install)
         )
+        result = proc.exec_command(pip_install)
         if result.get("returncode") != 0:
-            print(result.get("err"))
-        import zeroconf  # pylint: disable=import-outside-toplevel
+            raise exception.MissingZeroconfError(
+                (result.get("err") or result.get("out") or "").strip(),
+                manual_command,
+            ) from None
+        try:
+            import zeroconf  # pylint: disable=import-outside-toplevel
+        except ImportError as exc:
+            raise exception.MissingZeroconfError(str(exc), manual_command) from exc
 
     class mDNSListener:
         def __init__(self):

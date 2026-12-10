@@ -14,10 +14,22 @@
 
 import os
 import time
+from typing import Callable, Optional
 
 from platformio import __accounts_api__, app
 from platformio.exception import PlatformioException, UserSideException
 from platformio.http import HTTPClient, HTTPClientError
+
+# Seconds before the access token's expiry at which it is refreshed
+ACCESS_TOKEN_EXPIRE_MARGIN = 60
+
+# The device login's errors that end it (RFC 8628, 3.5)
+DEVICE_LOGIN_ERRORS = {
+    "access_denied": "Access was not approved in the browser. "
+    "Run `pio account login` to try again.",
+    "expired_token": "The login code has expired. "
+    "Run `pio account login` to get a new one.",
+}
 
 
 class AccountError(PlatformioException):
@@ -32,6 +44,13 @@ class AccountAlreadyAuthorized(AccountError, UserSideException):
     MESSAGE = "You are already authorized with {0} account."
 
 
+class AccountServiceUnavailable(AccountError, UserSideException):
+    MESSAGE = (
+        "PlatformIO Account is temporarily unavailable, so the authorization "
+        "could not be refreshed. You are still logged in; please try again later."
+    )
+
+
 class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
     SUMMARY_CACHE_TTL = 60 * 60 * 24 * 7
 
@@ -44,6 +63,17 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             return app.get_state_item("account").get("auth").get("refresh_token")
         except Exception as exc:
             raise AccountNotAuthorized() from exc
+
+    @staticmethod
+    def save_local_session(data):
+        # Count the access token's lifetime from the local clock: the server's
+        # "access_token_expire" is wrong on a machine whose clock is off
+        auth = data.get("auth") or {}
+        expires_in = auth.get("expires_in")
+        if isinstance(expires_in, int) and not isinstance(expires_in, bool):
+            if expires_in > 0:
+                auth["access_token_local_expire"] = int(time.time()) + expires_in
+        app.set_state_item("account", data)
 
     @staticmethod
     def delete_local_session():
@@ -67,21 +97,30 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
         if os.environ.get("PLATFORMIO_AUTH_TOKEN"):
             return os.environ.get("PLATFORMIO_AUTH_TOKEN")
         auth = app.get_state_item("account", {}).get("auth", {})
-        if auth.get("access_token") and auth.get("access_token_expire"):
-            if auth.get("access_token_expire") > time.time():
+        expire = auth.get("access_token_local_expire") or auth.get(
+            "access_token_expire"
+        )
+        if auth.get("access_token") and expire:
+            # Refresh a minute early so the token doesn't expire in flight
+            if expire - ACCESS_TOKEN_EXPIRE_MARGIN > time.time():
                 return auth.get("access_token")
             if auth.get("refresh_token"):
                 try:
-                    data = self.fetch_json_data(
+                    data = super().fetch_json_data(
                         "post",
                         "/v1/login",
                         headers={
                             "Authorization": "Bearer %s" % auth.get("refresh_token")
                         },
                     )
-                    app.set_state_item("account", data)
+                    self.save_local_session(data)
                     return data.get("auth").get("access_token")
-                except AccountError:
+                except HTTPClientError as exc:
+                    # Only 401/403 mean the session is gone; a 5xx or a network
+                    # error is transient, so keep the session for the next try
+                    response = exc.response
+                    if response is None or response.status_code not in (401, 403):
+                        raise AccountServiceUnavailable() from exc
                     self.delete_local_session()
         raise AccountNotAuthorized()
 
@@ -100,10 +139,10 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             "/v1/login",
             data={"username": username, "password": password},
         )
-        app.set_state_item("account", data)
+        self.save_local_session(data)
         return data
 
-    def login_with_code(self, client_id, code, redirect_uri):
+    def login_with_code(self, client_id, code, redirect_uri, code_verifier=None):
         try:
             self.fetch_authentication_token()
         except:  # pylint:disable=bare-except
@@ -113,13 +152,76 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                 app.get_state_item("account", {}).get("email", "")
             )
 
-        result = self.fetch_json_data(
-            "post",
-            "/v1/login/code",
-            data={"client_id": client_id, "code": code, "redirect_uri": redirect_uri},
-        )
-        app.set_state_item("account", result)
+        data = {"client_id": client_id, "code": code, "redirect_uri": redirect_uri}
+        if code_verifier is not None:
+            data["code_verifier"] = code_verifier
+        result = self.fetch_json_data("post", "/v1/login/code", data=data)
+        self.save_local_session(result)
         return result
+
+    def login_with_device(self, on_code: Callable[[dict], None]) -> dict:
+        """Log in with the OAuth device flow (RFC 8628).
+
+        ``on_code`` gets the server's device authorization (``user_code``,
+        ``verification_uri``, ``verification_uri_complete``...) to show the user.
+        It then polls until the user approves the login in a browser."""
+        try:
+            self.fetch_authentication_token()
+        except:  # pylint:disable=bare-except
+            pass
+        else:
+            raise AccountAlreadyAuthorized(
+                app.get_state_item("account", {}).get("email", "")
+            )
+
+        try:
+            device = super().fetch_json_data("post", "/v1/login/device")
+        except HTTPClientError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status == 404:
+                raise AccountError(
+                    "Login in a browser is not available now. Please log in with "
+                    "your password: `pio account login --username <name>`."
+                ) from exc
+            if status == 429:
+                raise AccountError(
+                    "Too many login attempts from your network. "
+                    "Please try again in a minute."
+                ) from exc
+            raise AccountError(exc) from exc
+
+        on_code(device)
+        interval = device.get("interval") or 5
+        deadline = time.monotonic() + device["expires_in"]
+        while True:
+            time.sleep(interval)
+            if time.monotonic() > deadline:
+                raise AccountError(DEVICE_LOGIN_ERRORS["expired_token"])
+            try:
+                data = super().fetch_json_data(
+                    "post",
+                    "/v1/login/device/token",
+                    data={"device_code": device["device_code"]},
+                )
+            except HTTPClientError as exc:
+                error = self._device_login_error(exc)
+                if error == "authorization_pending":
+                    continue
+                if error == "slow_down":
+                    interval += 5  # RFC 8628, 3.5
+                    continue
+                raise AccountError(DEVICE_LOGIN_ERRORS.get(error, exc)) from exc
+            self.save_local_session(data)
+            return data
+
+    @staticmethod
+    def _device_login_error(exc: HTTPClientError) -> Optional[str]:
+        if exc.response is None or exc.response.status_code != 400:
+            return None
+        try:
+            return exc.response.json().get("error")
+        except ValueError:
+            return None
 
     def logout(self):
         refresh_token = self.get_refresh_token()
@@ -135,12 +237,15 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
         return True
 
     def change_password(self, old_password, new_password):
-        return self.fetch_json_data(
+        result = self.fetch_json_data(
             "post",
             "/v1/password",
             data={"old_password": old_password, "new_password": new_password},
             x_with_authorization=True,
         )
+        # the server ends all the sessions, this one included
+        self.delete_local_session()
+        return result
 
     def registration(
         self, username, email, password, firstname, lastname

@@ -1,8 +1,8 @@
 *.egg-info
 *.pyc
 __pycache__
-.tox
-docs/_build
+.venv
+uv.lock
 dist
 build
 .cache

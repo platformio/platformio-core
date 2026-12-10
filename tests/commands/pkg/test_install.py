@@ -17,6 +17,7 @@
 import os
 
 import pytest
+import semantic_version
 
 from platformio import fs
 from platformio.dependencies import get_core_dependencies
@@ -26,6 +27,9 @@ from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
 from platformio.package.meta import PackageSpec
 from platformio.project.config import ProjectConfig
+
+pytestmark = pytest.mark.registry
+
 
 PROJECT_CONFIG_TPL = """
 [env]
@@ -50,6 +54,7 @@ def pkgs_to_specs(pkgs):
     ]
 
 
+@pytest.mark.integration
 def test_global_packages(
     clirunner,
     validate_cliresult,
@@ -152,6 +157,7 @@ def test_skip_dependencies(
         assert len(ToolPackageManager().get_installed()) == 1  # SCons
 
 
+@pytest.mark.integration
 def test_baremetal_project(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -183,6 +189,7 @@ def test_baremetal_project(
         ]
 
 
+@pytest.mark.integration
 def test_project(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -288,6 +295,7 @@ platform = native
         ]
 
 
+@pytest.mark.integration
 def test_remove_project_unused_libdeps(
     clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
 ):
@@ -438,10 +446,12 @@ def test_custom_project_libraries(
         lm = LibraryPackageManager(
             os.path.join(config.get("platformio", "libdeps_dir"), "devkit")
         )
-        assert pkgs_to_specs(lm.get_installed()) == [
-            PackageSpec("ArduinoJson@5.13.4"),
-            PackageSpec("Nanopb@0.4.92"),
-        ]
+        pkgs = lm.get_installed()
+        assert len(pkgs) == 2
+        assert pkgs_to_specs(pkgs[:1]) == [PackageSpec("ArduinoJson@5.13.4")]
+        # the latest Nanopb release, which changes over time
+        assert pkgs[1].metadata.name == "Nanopb"
+        assert semantic_version.SimpleSpec("^0.4.6").match(pkgs[1].metadata.version)
         assert config.get("env:devkit", "lib_deps") == [
             "bblanchon/ArduinoJson@^5",
         ]

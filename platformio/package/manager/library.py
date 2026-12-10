@@ -29,7 +29,7 @@ class LibraryPackageManager(BasePackageManager):  # pylint: disable=too-many-anc
             PackageType.LIBRARY,
             package_dir
             or ProjectConfig.get_instance().get("platformio", "globallib_dir"),
-            **kwargs
+            **kwargs,
         )
 
     @property

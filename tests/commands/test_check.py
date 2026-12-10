@@ -87,6 +87,7 @@ def count_defects(output):
     return error, warning, style
 
 
+@pytest.mark.registry
 def test_check_cli_output(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir)])
     validate_cliresult(result)
@@ -96,6 +97,7 @@ def test_check_cli_output(clirunner, validate_cliresult, check_dir):
     assert errors + warnings + style == EXPECTED_DEFECTS
 
 
+@pytest.mark.registry
 def test_check_json_output(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(
         cmd_check, ["--project-dir", str(check_dir), "--json-output"]
@@ -108,6 +110,7 @@ def test_check_json_output(clirunner, validate_cliresult, check_dir):
     assert len(output[0].get("defects", [])) == EXPECTED_DEFECTS
 
 
+@pytest.mark.registry
 def test_check_tool_defines_passed(clirunner, check_dir):
     result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--verbose"])
     output = result.output
@@ -116,6 +119,7 @@ def test_check_tool_defines_passed(clirunner, check_dir):
     assert "__GNUC__" in output
 
 
+@pytest.mark.registry
 def test_check_tool_complex_defines_handled(
     clirunner, validate_cliresult, tmpdir_factory
 ):
@@ -158,6 +162,7 @@ int main()
     validate_cliresult(default_result)
 
 
+@pytest.mark.registry
 def test_check_language_standard_definition_passed(clirunner, tmpdir):
     config = DEFAULT_CONFIG + "\nbuild_flags = -std=c++17"
     tmpdir.join("platformio.ini").write(config)
@@ -168,6 +173,7 @@ def test_check_language_standard_definition_passed(clirunner, tmpdir):
     assert "--std=c++17" in result.output
 
 
+@pytest.mark.registry
 def test_check_language_standard_option_is_converted(clirunner, tmpdir):
     config = DEFAULT_CONFIG + """
 build_flags = -std=gnu++1y
@@ -179,6 +185,7 @@ build_flags = -std=gnu++1y
     assert "--std=c++14" in result.output
 
 
+@pytest.mark.registry
 def test_check_language_standard_is_prioritized_over_build_flags(clirunner, tmpdir):
     config = DEFAULT_CONFIG + """
 check_flags = --std=c++03
@@ -192,6 +199,7 @@ build_flags = -std=c++17
     assert "--std=c++17" not in result.output
 
 
+@pytest.mark.registry
 def test_check_language_standard_for_c_language(clirunner, tmpdir):
     config = DEFAULT_CONFIG + "\nbuild_flags = -std=c11"
     tmpdir.join("platformio.ini").write(config)
@@ -203,6 +211,7 @@ def test_check_language_standard_for_c_language(clirunner, tmpdir):
     assert "__cplusplus" not in result.output
 
 
+@pytest.mark.registry
 def test_check_severity_threshold(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(
         cmd_check, ["--project-dir", str(check_dir), "--severity=high"]
@@ -216,6 +225,7 @@ def test_check_severity_threshold(clirunner, validate_cliresult, check_dir):
     assert style == 0
 
 
+@pytest.mark.registry
 def test_check_includes_passed(clirunner, check_dir):
     result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--verbose"])
 
@@ -228,6 +238,7 @@ def test_check_includes_passed(clirunner, check_dir):
     assert inc_count > 0
 
 
+@pytest.mark.registry
 def test_check_silent_mode(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--silent"])
     validate_cliresult(result)
@@ -239,6 +250,7 @@ def test_check_silent_mode(clirunner, validate_cliresult, check_dir):
     assert style == 0
 
 
+@pytest.mark.registry
 def test_check_no_source_files(clirunner, tmpdir):
     tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
     tmpdir.mkdir("src")
@@ -266,6 +278,7 @@ def test_check_bad_flag_passed(clirunner, check_dir):
     assert style == 0
 
 
+@pytest.mark.registry
 def test_check_success_if_no_errors(clirunner, validate_cliresult, tmpdir):
     tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
     tmpdir.mkdir("src").join("main.c").write("""
@@ -292,6 +305,7 @@ int main() {
     assert style == 1
 
 
+@pytest.mark.registry
 def test_check_individual_flags_passed(clirunner, validate_cliresult, tmpdir):
     config = DEFAULT_CONFIG + "\ncheck_tool = cppcheck, clangtidy"
     config += """\ncheck_flags =
@@ -364,6 +378,7 @@ R21.4 text.
     assert not os.path.isfile(os.path.join(str(check_dir), "src", "main.cpp.dump"))
 
 
+@pytest.mark.registry
 def test_check_fails_on_defects_only_with_flag(clirunner, validate_cliresult, tmpdir):
     config = DEFAULT_CONFIG + "\ncheck_tool = cppcheck, clangtidy"
     tmpdir.join("platformio.ini").write(config)
@@ -379,6 +394,7 @@ def test_check_fails_on_defects_only_with_flag(clirunner, validate_cliresult, tm
     assert result_with_flag.exit_code != 0
 
 
+@pytest.mark.registry
 def test_check_fails_on_defects_only_on_specified_level(
     clirunner, validate_cliresult, tmpdir
 ):
@@ -409,6 +425,8 @@ int main() {
     assert low_result.exit_code != 0
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 @pytest.mark.parametrize("framework", ["arduino", "stm32cube", "zephyr"])
 @pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
 def test_check_embedded_platform_all_tools(
@@ -451,6 +469,8 @@ target_sources(app PRIVATE ../src/main.c)"""
     assert defects > 0, "Not defects were found!"
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_check_skip_includes_from_packages(clirunner, validate_cliresult, tmpdir):
     config = """
 [env:test]
@@ -476,6 +496,7 @@ framework = arduino
                 pytest.fail("Detected an include path from packages: " + inc)
 
 
+@pytest.mark.registry
 def test_check_multiline_error(clirunner, tmpdir_factory):
     project_dir = tmpdir_factory.mktemp("project")
     project_dir.join("platformio.ini").write(DEFAULT_CONFIG)
@@ -502,6 +523,8 @@ int main() {}
     assert verbose_errors == errors == 1
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 @pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
 def test_check_handles_spaces_in_paths(
     clirunner, validate_cliresult, tmpdir_factory, check_tool
@@ -547,6 +570,7 @@ check_tool = {check_tool}
     ],
     ids=["Single file", "Glob pattern", "Exclude pattern", "Filter as string"],
 )
+@pytest.mark.registry
 def test_check_src_filter(
     clirunner,
     validate_cliresult,
@@ -576,6 +600,7 @@ def test_check_src_filter(
     assert errors + warnings + style == EXPECTED_DEFECTS * number_of_checked_files
 
 
+@pytest.mark.registry
 def test_check_src_filter_from_config(clirunner, validate_cliresult, tmpdir_factory):
     tmpdir = tmpdir_factory.mktemp("project")
 
@@ -600,6 +625,7 @@ check_src_filters =
     assert "main.cpp" not in result.output
 
 
+@pytest.mark.registry
 def test_check_custom_pattern_absolute_path_legacy(
     clirunner, validate_cliresult, tmpdir_factory
 ):
@@ -622,6 +648,7 @@ def test_check_custom_pattern_absolute_path_legacy(
     assert style == EXPECTED_STYLE
 
 
+@pytest.mark.registry
 def test_check_custom_pattern_relative_path_legacy(
     clirunner, validate_cliresult, tmpdir_factory
 ):
@@ -644,6 +671,7 @@ def test_check_custom_pattern_relative_path_legacy(
     assert errors + warnings + style == EXPECTED_DEFECTS * 2
 
 
+@pytest.mark.registry
 def test_check_src_filter_from_config_legacy(
     clirunner, validate_cliresult, tmpdir_factory
 ):
@@ -670,6 +698,7 @@ check_patterns =
     assert "main.cpp" not in result.output
 
 
+@pytest.mark.registry
 def test_check_src_filter_multiple_envs(clirunner, validate_cliresult, tmpdir_factory):
     tmpdir = tmpdir_factory.mktemp("project")
 
@@ -706,6 +735,7 @@ check_src_filters =
     assert "main.cpp" not in result.output
 
 
+@pytest.mark.registry
 def test_check_sources_in_project_root(clirunner, validate_cliresult, tmpdir_factory):
     tmpdir = tmpdir_factory.mktemp("project")
 
@@ -726,6 +756,7 @@ src_dir = ./
     assert errors + warnings + style == EXPECTED_DEFECTS * 2
 
 
+@pytest.mark.registry
 def test_check_sources_in_external_dir(clirunner, validate_cliresult, tmpdir_factory):
     tmpdir = tmpdir_factory.mktemp("project")
     external_src_dir = tmpdir_factory.mktemp("external_src_dir")
@@ -746,6 +777,7 @@ src_dir = {external_src_dir}
     assert errors + warnings + style == EXPECTED_DEFECTS
 
 
+@pytest.mark.registry
 @pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
 def test_check_result_identical_in_verbose_mode(
     clirunner, validate_cliresult, tmpdir_factory, check_tool

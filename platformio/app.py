@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import socket
 import time
 import uuid
@@ -101,7 +102,7 @@ class State:
         try:
             self._lock_state_file()
             if os.path.isfile(self.path):
-                self._storage = fs.load_json(self.path)
+                self._storage = self._retry_windows_sharing(fs.load_json, self.path)
             assert isinstance(self._storage, dict)
         except (
             AssertionError,
@@ -113,15 +114,43 @@ class State:
         return self
 
     def __exit__(self, type_, value, traceback):
-        if self.modified:
+        try:
+            if self.modified:
+                self._save()
+        finally:
+            self._unlock_state_file()
+
+    def _save(self):
+        # Readers don't take the lock: write a temporary file and swap it in,
+        # so they (and the next run after a crash) never see a partial file
+        data = json.dumps(self._storage)
+        tmp_path = "%s.%s.tmp" % (self.path, uuid.uuid4().hex[:8])
+        try:
+            with open(tmp_path, mode="x", encoding="utf8") as fp:
+                fp.write(data)
+                fp.flush()
+                os.fsync(fp.fileno())
+            if os.path.isfile(self.path):
+                shutil.copymode(self.path, tmp_path)
+            self._retry_windows_sharing(os.replace, tmp_path, self.path)
+        except IOError as exc:
+            raise exception.HomeDirPermissionsError(os.path.dirname(self.path)) from exc
+        finally:
+            if os.path.isfile(tmp_path):
+                os.remove(tmp_path)
+
+    @staticmethod
+    def _retry_windows_sharing(func, *args, attempts=20, delay=0.05):
+        # Windows refuses to replace a file while another process reads it,
+        # and to open a file while it is being replaced: retry briefly
+        for _ in range(attempts - 1):
             try:
-                with open(self.path, mode="w", encoding="utf8") as fp:
-                    fp.write(json.dumps(self._storage))
-            except IOError as exc:
-                raise exception.HomeDirPermissionsError(
-                    os.path.dirname(self.path)
-                ) from exc
-        self._unlock_state_file()
+                return func(*args)
+            except PermissionError:
+                if not IS_WINDOWS:
+                    raise
+                time.sleep(delay)
+        return func(*args)
 
     def _lock_state_file(self):
         if not self.lock:
@@ -279,6 +308,9 @@ def get_user_agent():
         data.append("Caller/%s" % get_session_var("caller_id"))
     if os.getenv("PLATFORMIO_IDE"):
         data.append("IDE/%s" % os.getenv("PLATFORMIO_IDE"))
+    ai_agent = proc.get_ai_agent()
+    if ai_agent:
+        data.append("Agent/%s" % ai_agent)
     data.append("Python/%s" % platform.python_version())
     data.append("Platform/%s" % platform.platform())
     if not get_setting("enable_telemetry"):

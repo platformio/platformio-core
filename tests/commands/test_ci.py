@@ -14,6 +14,8 @@
 
 from os.path import isfile, join
 
+import pytest
+
 from platformio.commands.ci import cli as cmd_ci
 from platformio.package.commands.install import package_install_cmd
 
@@ -24,6 +26,8 @@ def test_ci_empty(clirunner):
     assert "Invalid value: Missing argument 'src'" in result.output
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_boards(clirunner, validate_cliresult):
     result = clirunner.invoke(
         cmd_ci,
@@ -38,6 +42,8 @@ def test_ci_boards(clirunner, validate_cliresult):
     validate_cliresult(result)
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_build_dir(clirunner, tmpdir_factory, validate_cliresult):
     build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
     result = clirunner.invoke(
@@ -54,6 +60,8 @@ def test_ci_build_dir(clirunner, tmpdir_factory, validate_cliresult):
     assert not isfile(join(build_dir, "platformio.ini"))
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_keep_build_dir(clirunner, tmpdir_factory, validate_cliresult):
     build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
     result = clirunner.invoke(
@@ -88,6 +96,8 @@ def test_ci_keep_build_dir(clirunner, tmpdir_factory, validate_cliresult):
     assert "board: metro" in result.output
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_keep_build_dir_single_src_dir(
     clirunner, tmpdir_factory, validate_cliresult
 ):
@@ -109,6 +119,8 @@ def test_ci_keep_build_dir_single_src_dir(
         validate_cliresult(result)
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_keep_build_dir_nested_src_dirs(
     clirunner, tmpdir_factory, validate_cliresult
 ):
@@ -148,6 +160,8 @@ void loop() {}
         validate_cliresult(result)
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_project_conf(clirunner, validate_cliresult):
     project_dir = join("examples", "wiring-blink")
     result = clirunner.invoke(
@@ -162,6 +176,8 @@ def test_ci_project_conf(clirunner, validate_cliresult):
     assert "uno" in result.output
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_ci_lib_and_board(clirunner, tmpdir_factory, validate_cliresult):
     storage_dir = str(tmpdir_factory.mktemp("lib"))
     result = clirunner.invoke(

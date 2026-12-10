@@ -14,7 +14,11 @@
 
 import json
 
+import pytest
+
 from platformio.project.commands.metadata import project_metadata_cmd
+
+pytestmark = pytest.mark.registry
 
 
 def test_metadata_dump(clirunner, validate_cliresult, tmpdir):
