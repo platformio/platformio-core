@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest an idea for PlatformIO Core
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start by telling us what problem you are trying to solve. Often a solution already exists.
+        Please do not send pull requests to implement new features without first getting our support.
+        Sometimes we leave features out on purpose to keep the project small.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
