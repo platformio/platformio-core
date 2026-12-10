@@ -624,6 +624,32 @@ custom_option = ${this.board}
     assert config.get("env:myenv", "build_flags") == ["-Dmyenv"]
 
 
+def test_multiline_single_port_value(tmp_path: Path):
+    # Regression test for https://github.com/platformio/platformio-core/issues/5552
+    # A port stated as an indented continuation line keeps the leading
+    # newline from ConfigParser, e.g. "\n/dev/cu.usbmodem201301", which
+    # pySerial then fails to open. Single-value port options must resolve
+    # to the same path as their inline form.
+    project_conf = tmp_path / "platformio.ini"
+    project_conf.write_text("""
+[env]
+monitor_port = ${this.upload_port}
+
+[env:rx]
+upload_port =
+    /dev/cu.usbmodem201301
+    ; /dev/cu.usbmodem2011101
+    """)
+    config = ProjectConfig(str(project_conf))
+    assert config.get("env:rx", "upload_port") == "/dev/cu.usbmodem201301"
+    assert config.get("env:rx", "monitor_port") == "/dev/cu.usbmodem201301"
+    # the same value must also come out clean via `items()` (used by
+    # `pio project config --json-output` and the device monitor)
+    options = config.items(env="rx", as_dict=True)
+    assert options["upload_port"] == "/dev/cu.usbmodem201301"
+    assert options["monitor_port"] == "/dev/cu.usbmodem201301"
+
+
 def test_project_name(tmp_path: Path):
     project_dir = tmp_path / "my-project-name"
     project_dir.mkdir()
