@@ -3,7 +3,6 @@
 __pycache__
 .venv
 uv.lock
-docs/_build
 dist
 build
 .cache
