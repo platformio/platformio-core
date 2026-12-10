@@ -302,6 +302,11 @@ def _uninstall_project_unused_libdeps(lm, lib_deps):
 
 def _install_project_private_library_deps(private_pkg, private_lm, env_lm, options):
     for dependency in private_lm.get_pkg_dependencies(private_pkg) or []:
+        # skip dependencies restricted to other platforms or frameworks
+        if env_lm.compatibility and not PackageCompatibility.from_dependency(
+            dependency
+        ).is_compatible(env_lm.compatibility):
+            continue
         spec = private_lm.dependency_to_spec(dependency)
         # skip built-in dependencies
         if not spec.external and not spec.owner:
