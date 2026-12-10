@@ -1,41 +1,44 @@
 lint:
-	pylint --rcfile=./.pylintrc ./tests
-	pylint --rcfile=./.pylintrc ./platformio
+	uv run pylint --rcfile=./.pylintrc ./tests
+	uv run pylint --rcfile=./.pylintrc ./platformio
 
 isort:
-	isort ./platformio
-	isort ./tests
+	uv run isort ./platformio
+	uv run isort ./tests
 
 format:
-	black ./platformio
-	black ./tests
+	uv run black ./platformio
+	uv run black ./tests
 
 codespell:
-	codespell --skip "./build,./docs/_build" -L "AtLeast,TRE,ans,dout,homestate,ser"
+	uv run codespell --skip "./build,./uv.lock" -L "AtLeast,TRE,ans,dout,homestate,ser"
 
 test:
-	pytest --verbose -n 6 --dist=loadscope tests --ignore tests/test_examples.py
+	uv run pytest --verbose -m "not integration" -n auto --dist=loadscope tests --ignore tests/test_examples.py
+
+test-integration:
+	uv run pytest --verbose -n 6 --dist=loadscope tests --ignore tests/test_examples.py
+
+testexamples:
+	uv run python scripts/install_devplatforms.py
+	uv run pytest --verbose tests/test_examples.py
 
 before-commit: codespell isort format lint
 
-clean-docs:
-	rm -rf docs/_build
-
-clean: clean-docs
+clean:
 	find . -name \*.pyc -delete
 	find . -name __pycache__ -delete
 	rm -rf .cache
 	rm -rf build
+	rm -rf dist
 	rm -rf htmlcov
 	rm -f .coverage
 
 profile:
 	# Usage $ > make PIOARGS="boards" profile
-	python -m cProfile -o .tox/.tmp/cprofile.prof -m platformio ${PIOARGS}
-	snakeviz .tox/.tmp/cprofile.prof
+	mkdir -p .cache
+	uv run python -m cProfile -o .cache/cprofile.prof -m platformio ${PIOARGS}
+	uv run --with snakeviz snakeviz .cache/cprofile.prof
 
 pack:
-	python setup.py sdist
-
-publish:
-	python setup.py sdist upload
+	uv build

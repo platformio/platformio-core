@@ -14,7 +14,11 @@
 
 from pathlib import Path
 
+import pytest
+
 from platformio.run.cli import cli as cmd_run
+
+pytestmark = pytest.mark.registry
 
 
 def test_generic_build(clirunner, validate_cliresult, tmpdir):
@@ -159,7 +163,7 @@ extra_scripts = pre:extra.py
 
     tmpdir.join("extra.py").write("""
 Import("env")
-env.Append(CPPPATH="%s")
+env.Append(CPPPATH=%r)
 env.Append(CPPDEFINES="TMP_MACRO_1")
 env.Append(CPPDEFINES=["TMP_MACRO_2"])
 env.Append(CPPDEFINES=[("TMP_MACRO_3", 13)])

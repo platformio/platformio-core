@@ -25,6 +25,8 @@ from platformio.fs import load_json
 from platformio.test.cli import cli as pio_test_cmd
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_calculator_example(tmp_path: Path):
     junit_output_path = tmp_path / "junit.xml"
     project_dir = tmp_path / "project"
@@ -95,6 +97,7 @@ def test_list_tests(clirunner, validate_cliresult, tmp_path: Path):
     assert len(json_report["test_suites"]) == 6
 
 
+@pytest.mark.registry
 def test_group_and_custom_runner(clirunner, tmp_path: Path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -193,6 +196,7 @@ int main() {
     assert "Disabled test suite" not in result.output
 
 
+@pytest.mark.registry
 def test_crashed_program(clirunner, tmpdir):
     project_dir = tmpdir.mkdir("project")
     project_dir.join("platformio.ini").write("""
@@ -296,6 +300,7 @@ int main(int argc, char *argv[]) {
 #     assert "dummy_test" in result.output
 
 
+@pytest.mark.registry
 def test_unity_setup_teardown(clirunner, validate_cliresult, tmpdir):
     project_dir = tmpdir.mkdir("project")
     project_dir.join("platformio.ini").write("""
@@ -335,6 +340,7 @@ int main() {
     assert all(f in result.output for f in ("setUp called", "tearDown called"))
 
 
+@pytest.mark.registry
 def test_unity_custom_config(clirunner, validate_cliresult, tmp_path: Path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -382,6 +388,8 @@ int main() {
     assert all(f in result.output for f in ("Found custom unity_config", "dummy_test"))
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_legacy_unity_custom_transport(clirunner, validate_cliresult, tmpdir):
     project_dir = tmpdir.mkdir("project")
     project_dir.join("platformio.ini").write("""
@@ -444,6 +452,7 @@ void unittest_uart_end(){}
     sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true",
     reason="skip Github Actions on Windows (MinGW issue)",
 )
+@pytest.mark.registry
 def test_doctest_framework(clirunner, tmp_path: Path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -570,6 +579,7 @@ int main(int argc, char **argv)
     sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true",
     reason="skip Github Actions on Windows (MinGW issue)",
 )
+@pytest.mark.registry
 def test_googletest_framework(clirunner, tmp_path: Path):
     project_dir = tmp_path / "project"
     shutil.copytree(

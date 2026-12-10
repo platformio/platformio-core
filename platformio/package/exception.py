@@ -19,6 +19,14 @@ class PackageException(UserSideException):
     pass
 
 
+class PackageDownloadStatusError(PackageException):
+    MESSAGE = "Got the unrecognized status code '{0}' when downloaded {1}"
+
+    @property
+    def status_code(self):
+        return self.args[0]
+
+
 class ManifestException(PackageException):
     pass
 

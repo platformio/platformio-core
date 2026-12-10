@@ -27,7 +27,20 @@ from platformio.registry.client import RegistryClient
 
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "skip_ci: mark a test that will not run in CI")
+    config.addinivalue_line(
+        "markers",
+        "integration: installs toolchains or frameworks, or builds for an embedded "
+        "board; deselect with '-m \"not integration\"'",
+    )
+    config.addinivalue_line(
+        "markers", "registry: talks to the live PlatformIO Registry"
+    )
+    config.addinivalue_line(
+        "markers", "accounts: talks to the live PlatformIO Accounts service"
+    )
+    # keep test runs out of usage statistics; the environment variable also
+    # reaches the `pio` processes that tests spawn
+    os.environ["PLATFORMIO_SETTING_ENABLE_TELEMETRY"] = "No"
 
 
 @pytest.fixture(scope="session")
@@ -68,14 +81,31 @@ def clirunner(request, tmpdir_factory):
 
 def _isolated_pio_core(request, tmpdir_factory):
     core_dir = tmpdir_factory.mktemp(".platformio")
+    old_core_dir = os.environ.get("PLATFORMIO_CORE_DIR")
     os.environ["PLATFORMIO_CORE_DIR"] = str(core_dir)
 
     def fin():
-        if "PLATFORMIO_CORE_DIR" in os.environ:
-            del os.environ["PLATFORMIO_CORE_DIR"]
+        if old_core_dir is None:
+            os.environ.pop("PLATFORMIO_CORE_DIR", None)
+        else:
+            os.environ["PLATFORMIO_CORE_DIR"] = old_core_dir
 
     request.addfinalizer(fin)
     return core_dir
+
+
+@pytest.fixture(scope="session", autouse=True)
+def session_pio_core(request, tmpdir_factory):
+    # Tests without their own core share this one. It lives under the
+    # basetemp, which is per pytest-xdist worker, so workers never share
+    # packages or their locks, and nothing is installed into ~/.platformio.
+    # An explicitly set PLATFORMIO_CORE_DIR wins: CI sets a short one on
+    # Windows, where paths under the basetemp exceed MAX_PATH for git and
+    # toolchains, and the Examples workflow installs dev-platforms into it.
+    core_dir = os.environ.get("PLATFORMIO_CORE_DIR")
+    if core_dir:
+        return core_dir
+    return _isolated_pio_core(request, tmpdir_factory)
 
 
 @pytest.fixture(scope="module")

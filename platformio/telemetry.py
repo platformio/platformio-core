@@ -28,7 +28,7 @@ from platformio import __title__, __version__, app, exception, fs, util
 from platformio.cli import PlatformioCLI
 from platformio.debug.config.base import DebugConfigBase
 from platformio.http import HTTPSession
-from platformio.proc import is_ci
+from platformio.proc import get_ai_agent, is_ci
 
 KEEP_MAX_REPORTS = 100
 SEND_MAX_EVENTS = 25
@@ -141,7 +141,7 @@ class TelemetryLogger:
             return True
         except requests.exceptions.HTTPError as exc:
             # skip Bad Request
-            if exc.response.status_code >= 400 and exc.response.status_code < 500:
+            if 400 <= exc.response.status_code < 500:
                 return True
         except:  # pylint: disable=bare-except
             pass
@@ -183,6 +183,9 @@ def log_command(ctx):
     }
     if is_ci():
         params["ci_actor"] = resolve_ci_actor() or "Unknown"
+    ai_agent = get_ai_agent()
+    if ai_agent:
+        params["ai_agent"] = ai_agent
     log_event("cmd_run", params)
 
 

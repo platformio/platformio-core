@@ -26,6 +26,9 @@ from platformio.package.vcsclient import VCSClientFactory
 from platformio.project.config import ProjectConfig
 from platformio.registry.client import RegistryClient
 
+pytestmark = pytest.mark.registry
+
+
 ARDUINO_JSON_VERSION = "6.21.6"
 
 

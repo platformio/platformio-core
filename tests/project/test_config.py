@@ -116,6 +116,14 @@ src_filter = ${custom.src_filter} +<c>
 DEFAULT_CORE_DIR = os.path.join(fs.expanduser("~"), ".platformio")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def default_core_dir():
+    # these tests check how "core_dir" is resolved without an override
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("PLATFORMIO_CORE_DIR", raising=False)
+        yield
+
+
 @pytest.fixture(scope="module")
 def config(tmpdir_factory):
     tmpdir = tmpdir_factory.mktemp("project")

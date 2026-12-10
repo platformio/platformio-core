@@ -15,6 +15,8 @@
 import json
 import os
 
+import pytest
+
 from platformio import fs
 from platformio.commands.boards import cli as cmd_boards
 from platformio.project.commands.init import project_init_cmd
@@ -37,6 +39,7 @@ def test_init_default(clirunner, validate_cliresult, tmp_path):
         validate_pioproject(str(tmp_path))
 
 
+@pytest.mark.registry
 def test_init_duplicated_boards(clirunner, validate_cliresult, tmpdir):
     project_dir = str(tmpdir.join("ext_folder"))
     os.makedirs(project_dir)
@@ -68,6 +71,8 @@ def test_init_ide_without_board(clirunner, tmpdir):
         assert isinstance(result.exception, ProjectEnvsNotAvailableError)
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_init_ide_vscode(clirunner, validate_cliresult, tmpdir):
     with tmpdir.as_cwd():
         result = clirunner.invoke(
@@ -129,6 +134,8 @@ def test_init_ide_vscode(clirunner, validate_cliresult, tmpdir):
         )
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_init_ide_eclipse(clirunner, validate_cliresult, tmp_path):
     with fs.cd(str(tmp_path)):
         result = clirunner.invoke(
@@ -140,6 +147,8 @@ def test_init_ide_eclipse(clirunner, validate_cliresult, tmp_path):
         assert all(os.path.isfile(f) for f in (".cproject", ".project"))
 
 
+@pytest.mark.integration
+@pytest.mark.registry
 def test_init_special_board(clirunner, validate_cliresult, tmp_path):
     with fs.cd(str(tmp_path)):
         result = clirunner.invoke(project_init_cmd, ["-b", "uno"])
@@ -164,6 +173,7 @@ def test_init_special_board(clirunner, validate_cliresult, tmp_path):
         )
 
 
+@pytest.mark.registry
 def test_init_enable_auto_uploading(clirunner, validate_cliresult, tmp_path):
     with fs.cd(str(tmp_path)):
         result = clirunner.invoke(
@@ -189,6 +199,7 @@ def test_init_enable_auto_uploading(clirunner, validate_cliresult, tmp_path):
         )
 
 
+@pytest.mark.registry
 def test_init_custom_framework(clirunner, validate_cliresult, tmp_path):
     with fs.cd(str(tmp_path)):
         result = clirunner.invoke(
@@ -212,6 +223,7 @@ def test_init_custom_framework(clirunner, validate_cliresult, tmp_path):
         )
 
 
+@pytest.mark.registry
 def test_init_incorrect_board(clirunner):
     result = clirunner.invoke(project_init_cmd, ["-b", "missed_board"])
     assert result.exit_code == 2

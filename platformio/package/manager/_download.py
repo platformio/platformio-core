@@ -18,10 +18,11 @@ import os
 import tempfile
 import time
 
-import click
+import requests
 
 from platformio import app, compat, util
 from platformio.package.download import FileDownloader
+from platformio.package.exception import PackageException
 from platformio.package.lockfile import LockFile
 
 
@@ -34,6 +35,16 @@ class PackageManagerDownloadMixin:
             request_hash.update(compat.hashlib_encode_data(arg))
         dl_path = os.path.join(self.get_download_dir(), request_hash.hexdigest())
         return dl_path
+
+    def get_download_path(self, url, checksum=None):
+        # a known checksum names the file whatever URL serves it: a registry
+        # mirror link is signed and changes on every lookup
+        if checksum:
+            return self.compute_download_path(checksum.lower())
+        return self.compute_download_path(url, "")
+
+    def is_downloaded(self, checksum):
+        return os.path.isfile(self.get_download_path(None, checksum))
 
     def get_download_usagedb_path(self):
         return os.path.join(self.get_download_dir(), "usage.db")
@@ -56,7 +67,7 @@ class PackageManagerDownloadMixin:
 
     def download(self, url, checksum=None):
         silent = not self.log.isEnabledFor(logging.INFO)
-        dl_path = self.compute_download_path(url, checksum or "")
+        dl_path = self.get_download_path(url, checksum)
         if os.path.isfile(dl_path):
             self.set_download_utime(dl_path)
             return dl_path
@@ -66,26 +77,23 @@ class PackageManagerDownloadMixin:
         try:
             with LockFile(dl_path):
                 try:
-                    fd = FileDownloader(url)
-                    fd.set_destination(tmp_path)
-                    fd.start(with_progress=with_progress, silent=silent)
-                except IOError as exc:
-                    raise_error = not silent
-                    if with_progress:
-                        try:
-                            fd = FileDownloader(url)
-                            fd.set_destination(tmp_path)
-                            fd.start(with_progress=False, silent=silent)
-                        except IOError:
-                            raise_error = True
-                    if raise_error:
-                        self.log.error(
-                            click.style(
-                                "Error: Please read https://bit.ly/package-manager-ioerror",
-                                fg="red",
-                            )
-                        )
-                        raise exc
+                    try:
+                        fd = FileDownloader(url)
+                        fd.set_destination(tmp_path)
+                        fd.start(with_progress=with_progress, silent=silent)
+                    except IOError:
+                        if not with_progress:
+                            raise
+                        # once more without the progress bar
+                        fd = FileDownloader(url)
+                        fd.set_destination(tmp_path)
+                        fd.start(with_progress=False, silent=silent)
+                except requests.exceptions.RequestException as exc:
+                    # a network failure is on the user's side, not a bug
+                    raise PackageException(
+                        "Could not download %s: %s\n"
+                        "Check the network connection and try again." % (url, exc)
+                    ) from exc
             if checksum:
                 fd.verify(checksum)
             os.close(tmp_fd)
