@@ -139,6 +139,7 @@ class LibBuilderBase:
         self.depbuilders = []
 
         self._deps_are_processed = False
+        self._strict_compat = False
         self._circular_deps = []
         self._processed_search_files = []
 
@@ -271,6 +272,12 @@ class LibBuilderBase:
     def lib_compat_mode(self):
         return self.env.GetProjectOption("lib_compat_mode")
 
+    @property
+    def effective_lib_compat_mode(self):
+        if self._strict_compat or self.lib_compat_mode == "strict":
+            return "strict"
+        return self.lib_compat_mode
+
     @staticmethod
     def validate_compat_mode(mode):
         compat_modes = ProjectOptions["env.lib_compat_mode"].type.choices
@@ -305,16 +312,70 @@ class LibBuilderBase:
                 self.env.SConscriptChdir(False)
             self.env.ProcessUnFlags(self.build_unflags)
 
+    def _is_env_compatible_dependency(self, dependency):
+        compat_mode = self.effective_lib_compat_mode
+        if compat_mode == "off":
+            return True
+        if dependency.get("platforms") and not PackageCompatibility(
+            platforms=self.env.get("PIOPLATFORM")
+        ).is_compatible(PackageCompatibility(platforms=dependency.get("platforms"))):
+            return False
+        if dependency.get("frameworks") and not PackageCompatibility(
+            frameworks=self.env.get("PIOFRAMEWORK", "__noframework__")
+        ).is_compatible(PackageCompatibility(frameworks=dependency.get("frameworks"))):
+            return False
+        return True
+
+    def _is_compatible_dep_builder(self, lb):
+        if self.effective_lib_compat_mode != "strict":
+            return True
+        return bool(IsCompatibleLibBuilder(self.env, lb, compat_mode="strict"))
+
+    def _propagate_strict_compat(self, lb):
+        if self.effective_lib_compat_mode == "strict":
+            lb.enforce_strict_compat()
+
+    def enforce_strict_compat(self):
+        if self._strict_compat:
+            return
+        self._strict_compat = True
+        incompat = [
+            deplb
+            for deplb in self.depbuilders
+            if not self._is_compatible_dep_builder(deplb)
+        ]
+        if self.dependencies:
+            for deplb in self.depbuilders:
+                if deplb in incompat:
+                    continue
+                matching_deps = [
+                    dep
+                    for dep in self.dependencies
+                    if deplb.is_dependency_compatible(dep)
+                ]
+                if matching_deps and not any(
+                    self._is_env_compatible_dependency(dep) for dep in matching_deps
+                ):
+                    incompat.append(deplb)
+        for deplb in incompat:
+            self.depbuilders.remove(deplb)
+        for deplb in self.depbuilders:
+            deplb.enforce_strict_compat()
+
     def process_dependencies(self):
         if not self.dependencies or self._deps_are_processed:
             return
         self._deps_are_processed = True
         for dependency in self.dependencies:
+            if not self._is_env_compatible_dependency(dependency):
+                continue
             found = False
             for lb in self.env.GetLibBuilders():
                 if not lb.is_dependency_compatible(dependency):
                     continue
                 found = True
+                if not self._is_compatible_dep_builder(lb):
+                    break
                 if lb not in self.depbuilders:
                     self.depend_on(lb)
                 break
@@ -440,6 +501,8 @@ class LibBuilderBase:
             inc_path = inc.get_abspath()
             for lb in self.env.GetLibBuilders():
                 if inc_path in lb:
+                    if not self._is_compatible_dep_builder(lb):
+                        break
                     if lb not in lib_inc_map:
                         lib_inc_map[lb] = []
                     lib_inc_map[lb].append(inc_path)
@@ -459,6 +522,7 @@ class LibBuilderBase:
 
         # assert isinstance(lb, LibBuilderBase)
         if self != lb:
+            self._propagate_strict_compat(lb)
             if _already_depends(lb):
                 if self.verbose:
                     sys.stderr.write(
@@ -1067,8 +1131,10 @@ def GetLibSourceDirs(env):
     ]
 
 
-def IsCompatibleLibBuilder(env, lb, verbose=int(ARGUMENTS.get("PIOVERBOSE", 0))):
-    compat_mode = lb.lib_compat_mode
+def IsCompatibleLibBuilder(
+    env, lb, verbose=int(ARGUMENTS.get("PIOVERBOSE", 0)), compat_mode=None
+):
+    compat_mode = compat_mode or lb.lib_compat_mode
     if lb.name in env.GetProjectOption("lib_ignore", []):
         if verbose:
             sys.stderr.write("Ignored library %s\n" % lb.path)
@@ -1140,6 +1206,19 @@ def GetLibBuilders(_):  # pylint: disable=too-many-branches
     return env["__PIO_LIB_BUILDERS"]
 
 
+def _sync_dependent_flags(root, lib_builders):
+    reachable = set()
+    stack = list(root.depbuilders)
+    while stack:
+        item = stack.pop()
+        if item in reachable:
+            continue
+        reachable.add(item)
+        stack.extend(item.depbuilders)
+    for lb in lib_builders:
+        lb.is_dependent = lb in reachable
+
+
 def ConfigureProjectLibBuilder(env):
     _pm_storage = {}
 
@@ -1154,6 +1233,7 @@ def ConfigureProjectLibBuilder(env):
         return None
 
     def _correct_found_libs(lib_builders):
+        _sync_dependent_flags(project, lib_builders)
         # build full dependency graph
         found_lbs = [lb for lb in lib_builders if lb.is_dependent]
         for lb in lib_builders:
