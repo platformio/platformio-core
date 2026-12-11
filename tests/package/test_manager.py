@@ -462,6 +462,25 @@ def test_symlink(tmp_path: Path):
     assert ["Installed"] == [pkg.metadata.name for pkg in lm.get_installed()]
 
 
+def test_symlink_resolves_to_installed_package_path(tmp_path: Path):
+    library = tmp_path / "External"
+    library.mkdir()
+    (library / "library.json").write_text('{"name":"External","version":"1.0.0"}')
+    if os.name == "nt":
+        alias = tmp_path / "external"
+        if not alias.is_dir():
+            pytest.skip("requires a case-insensitive directory")
+    else:
+        alias = tmp_path / "alias"
+        alias.symlink_to(library, target_is_directory=True)
+
+    manager = LibraryPackageManager(str(tmp_path / "storage"))
+    package = manager.install("Linked=symlink://%s" % alias)
+    link = os.path.join(manager.package_dir, "Linked.pio-link")
+    builder_path, _ = manager.resolve_symlink(link)
+    assert builder_path == package.path
+
+
 def test_scripts(isolated_pio_core, tmp_path: Path):
     pkg_dir = tmp_path / "foo"
     scripts_dir = pkg_dir / "scripts"
