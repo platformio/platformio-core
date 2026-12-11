@@ -87,7 +87,7 @@ def package_publish_cmd(  # pylint: disable=too-many-arguments,too-many-position
     click.secho("Preparing a package...", fg="cyan")
     package = os.path.abspath(package)
     no_interactive = no_interactive or non_interactive
-    owner = owner or AccountClient().get_logged_username()
+    owner = owner or AccountClient().get_logged_username(refresh=True)
     do_not_pack = (
         not os.path.isdir(package)
         and isinstance(FileUnpacker.new_archiver(package), TARArchiver)

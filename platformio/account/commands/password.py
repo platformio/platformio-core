@@ -14,14 +14,11 @@
 
 import click
 
-from platformio.account.client import AccountClient
+from platformio.account.browser import open_account_page, refuse_in_ci_for_token
 
 
-@click.command("password", short_help="Change password")
-@click.option("--old-password", prompt=True, hide_input=True)
-@click.option("--new-password", prompt=True, hide_input=True, confirmation_prompt=True)
-def account_password_cmd(old_password, new_password):
-    client = AccountClient()
-    client.change_password(old_password, new_password)
-    click.secho("Password successfully changed!", fg="green")
-    click.secho("Please re-login.", fg="yellow")
+@click.command("password", short_help="Set or change your password")
+def account_password_cmd():
+    refuse_in_ci_for_token("password")
+    if open_account_page("UPDATE_PASSWORD", "To set or change your password"):
+        click.secho("Password successfully changed!", fg="green")

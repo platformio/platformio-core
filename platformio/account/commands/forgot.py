@@ -14,16 +14,10 @@
 
 import click
 
-from platformio.account.client import AccountClient
+from platformio.account.browser import show_page
+from platformio.account.pages import FORGOT_PASSWORD_URL
 
 
 @click.command("forgot", short_help="Forgot password")
-@click.option("--username", prompt="Username or email")
-def account_forgot_cmd(username):
-    client = AccountClient()
-    client.forgot_password(username)
-    click.secho(
-        "If this account is registered, we will send the "
-        "further instructions to your email.",
-        fg="green",
-    )
+def account_forgot_cmd():
+    show_page("To reset your password", FORGOT_PASSWORD_URL)

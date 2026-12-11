@@ -12,11 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import email
 import functools
-import imaplib
 import os
-import time
 
 import pytest
 from click.testing import CliRunner
@@ -34,9 +31,6 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers", "registry: talks to the live PlatformIO Registry"
-    )
-    config.addinivalue_line(
-        "markers", "accounts: talks to the live PlatformIO Accounts service"
     )
     # keep test runs out of usage statistics; the environment variable also
     # reaches the `pio` processes that tests spawn
@@ -121,49 +115,6 @@ def func_isolated_pio_core(request, tmpdir_factory):
 @pytest.fixture(scope="function")
 def without_internet(monkeypatch):
     monkeypatch.setattr(http, "_internet_on", lambda: False)
-
-
-@pytest.fixture
-def receive_email():  # pylint:disable=redefined-outer-name, too-many-locals
-    def _receive_email(from_who):
-        test_email = os.environ["TEST_EMAIL_LOGIN"]
-        test_password = os.environ["TEST_EMAIL_PASSWORD"]
-        imap_server = os.environ["TEST_EMAIL_IMAP_SERVER"]
-
-        def get_body(msg):
-            if msg.is_multipart():
-                return get_body(msg.get_payload(0))
-            return msg.get_payload(None, True)
-
-        result = None
-        start_time = time.time()
-        while not result:
-            time.sleep(5)
-            server = imaplib.IMAP4_SSL(imap_server)
-            server.login(test_email, test_password)
-            server.select("INBOX")
-            _, mails = server.search(None, "ALL")
-            for index in mails[0].split():
-                status, data = server.fetch(index, "(RFC822)")
-                if status != "OK" or not data or not isinstance(data[0], tuple):
-                    continue
-                msg = email.message_from_string(
-                    data[0][1].decode("ASCII", errors="surrogateescape")
-                )
-                if from_who not in msg.get("To"):
-                    continue
-                if "gmail" in imap_server:
-                    server.store(index, "+X-GM-LABELS", "\\Trash")
-                server.store(index, "+FLAGS", "\\Deleted")
-                server.expunge()
-                result = get_body(msg).decode()
-            if time.time() - start_time > 120:
-                break
-            server.close()
-            server.logout()
-        return result
-
-    return _receive_email
 
 
 @pytest.fixture(scope="session")

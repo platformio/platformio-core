@@ -16,7 +16,7 @@ import re
 
 import click
 
-from platformio.account.validate import validate_orgname_teamname, validate_username
+from platformio.account.validate import validate_orgname_teamname
 
 
 def validate_urn(value):
@@ -29,6 +29,8 @@ def validate_urn(value):
 def validate_client(value):
     if ":" in value:
         validate_orgname_teamname(value)
-    else:
-        validate_username(value)
-    return value
+    # a username: PlatformIO Account allows more than Core's own pattern
+    # (e.g. an email address), so only an empty one is refused here
+    elif not value.strip():
+        raise click.BadParameter("Please specify a username")
+    return value.strip()

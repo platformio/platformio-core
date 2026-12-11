@@ -37,7 +37,7 @@ from platformio.registry.client import RegistryClient
 def package_unpublish_cmd(package, type, undo):  # pylint: disable=redefined-builtin
     spec = PackageSpec(package)
     response = RegistryClient().unpublish_package(
-        owner=spec.owner or AccountClient().get_logged_username(),
+        owner=spec.owner or AccountClient().get_logged_username(refresh=True),
         type=type,
         name=spec.name,
         version=str(spec.requirements),
