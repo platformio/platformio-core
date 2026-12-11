@@ -124,24 +124,6 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                     self.delete_local_session()
         raise AccountNotAuthorized()
 
-    def login(self, username, password):
-        try:
-            self.fetch_authentication_token()
-        except:  # pylint:disable=bare-except
-            pass
-        else:
-            raise AccountAlreadyAuthorized(
-                app.get_state_item("account", {}).get("email", "")
-            )
-
-        data = self.fetch_json_data(
-            "post",
-            "/v1/login",
-            data={"username": username, "password": password},
-        )
-        self.save_local_session(data)
-        return data
-
     def login_with_code(self, client_id, code, redirect_uri, code_verifier=None):
         try:
             self.fetch_authentication_token()
@@ -180,8 +162,8 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             status = exc.response.status_code if exc.response is not None else None
             if status == 404:
                 raise AccountError(
-                    "Login in a browser is not available now. Please log in with "
-                    "your password: `pio account login --username <name>`."
+                    "Login in a browser is not available now. "
+                    "Please try again later."
                 ) from exc
             if status == 429:
                 raise AccountError(
@@ -236,41 +218,6 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             pass
         return True
 
-    def change_password(self, old_password, new_password):
-        result = self.fetch_json_data(
-            "post",
-            "/v1/password",
-            data={"old_password": old_password, "new_password": new_password},
-            x_with_authorization=True,
-        )
-        # the server ends all the sessions, this one included
-        self.delete_local_session()
-        return result
-
-    def registration(
-        self, username, email, password, firstname, lastname
-    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        try:
-            self.fetch_authentication_token()
-        except:  # pylint:disable=bare-except
-            pass
-        else:
-            raise AccountAlreadyAuthorized(
-                app.get_state_item("account", {}).get("email", "")
-            )
-
-        return self.fetch_json_data(
-            "post",
-            "/v1/registration",
-            data={
-                "username": username,
-                "email": email,
-                "password": password,
-                "firstname": firstname,
-                "lastname": lastname,
-            },
-        )
-
     def auth_token(self, password, regenerate):
         return self.fetch_json_data(
             "post",
@@ -279,35 +226,14 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             x_with_authorization=True,
         ).get("auth_token")
 
-    def forgot_password(self, username):
-        return self.fetch_json_data(
-            "post",
-            "/v1/forgot",
-            data={"username": username},
-        )
-
-    def get_profile(self):
-        return self.fetch_json_data(
-            "get",
-            "/v1/profile",
-            x_with_authorization=True,
-        )
-
-    def update_profile(self, profile, current_password):
-        profile["current_password"] = current_password
-        self.delete_local_state("summary")
-        response = self.fetch_json_data(
-            "put",
-            "/v1/profile",
-            data=profile,
-            x_with_authorization=True,
-        )
-        return response
-
-    def get_account_info(self, offline=False):
+    def get_account_info(self, offline=False, refresh=False):
+        """The account's summary, cached for a week. ``refresh`` fetches it
+        anew: a username or email changed on PlatformIO Account's pages
+        doesn't end the session, so the cache can be out of date."""
         account = app.get_state_item("account") or {}
         if (
-            account.get("summary")
+            not refresh
+            and account.get("summary")
             and account["summary"].get("expire_at", 0) > time.time()
         ):
             return account["summary"]
@@ -330,11 +256,19 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             user_id=result.get("user_id"),
             expire_at=int(time.time()) + self.SUMMARY_CACHE_TTL,
         )
+        # the session's own copy, shown when offline
+        for key in ("username", "email"):
+            if key in account and (result.get("profile") or {}).get(key):
+                account[key] = result["profile"][key]
         app.set_state_item("account", account)
         return result
 
-    def get_logged_username(self):
-        return self.get_account_info(offline=True).get("profile").get("username")
+    def get_logged_username(self, refresh=False):
+        return (
+            self.get_account_info(offline=not refresh, refresh=refresh)
+            .get("profile")
+            .get("username")
+        )
 
     def destroy_account(self):
         return self.fetch_json_data(

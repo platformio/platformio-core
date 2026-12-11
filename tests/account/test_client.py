@@ -31,28 +31,6 @@ from platformio.account.client import (
 SESSION = {"auth": {"access_token": "a", "refresh_token": "r"}, "email": "e"}
 
 
-def test_change_password_deletes_local_session(
-    func_isolated_pio_core, monkeypatch
-):  # pylint: disable=unused-argument
-    monkeypatch.setattr(AccountClient, "fetch_json_data", lambda *_, **__: {})
-    app.set_state_item("account", SESSION)
-    AccountClient().change_password("old", "new")
-    assert app.get_state_item("account") is None
-
-
-def test_change_password_failure_keeps_local_session(
-    func_isolated_pio_core, monkeypatch
-):  # pylint: disable=unused-argument
-    def _fail(*_, **__):
-        raise AccountError("Invalid user password")
-
-    monkeypatch.setattr(AccountClient, "fetch_json_data", _fail)
-    app.set_state_item("account", SESSION)
-    with pytest.raises(AccountError):
-        AccountClient().change_password("wrong", "new")
-    assert app.get_state_item("account") == SESSION
-
-
 EXPIRED_SESSION = {
     "auth": {
         "access_token": "a",
@@ -233,18 +211,10 @@ def _session(access_token_expire, local_expire=None):
     return {"auth": auth, "email": "e"}
 
 
-@pytest.mark.parametrize(
-    "login",
-    [
-        lambda client: client.login("user", "pass"),
-        lambda client: client.login_with_code("client", "code", "http://localhost"),
-    ],
-    ids=["login", "login-with-code"],
-)
-def test_login_stores_local_expire(token_requests, login):
+def test_login_stores_local_expire(token_requests):
     _, answer = token_requests
     answer(_response(200, json.dumps(_login_result("a2", expires_in=780))))
-    login(AccountClient())
+    AccountClient().login_with_code("client", "code", "http://localhost")
     auth = app.get_state_item("account")["auth"]
     assert auth["access_token_local_expire"] == NOW + 780
     assert auth["access_token_expire"] == NOW + 780
@@ -262,7 +232,7 @@ def test_refresh_stores_local_expire(token_requests):
 def test_login_without_expires_in_stores_no_local_expire(token_requests):
     _, answer = token_requests
     answer(_response(200, json.dumps(_login_result("a2"))))
-    AccountClient().login("user", "pass")
+    AccountClient().login_with_code("client", "code", "http://localhost")
     assert app.get_state_item("account") == _login_result("a2")
 
 

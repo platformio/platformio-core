@@ -21,12 +21,16 @@ import pytest
 import requests
 
 from platformio import app, http
+from platformio.account import browser
 from platformio.account.client import (
     AccountAlreadyAuthorized,
     AccountClient,
     AccountError,
 )
 from platformio.account.commands import login as login_cmd
+from platformio.account.commands import password as password_cmd
+from platformio.account.commands import register as register_cmd
+from platformio.account.commands import update as update_cmd
 
 DEVICE = {
     "device_code": "dc",
@@ -210,71 +214,40 @@ def test_device_login_when_already_logged_in(device_server):
 @pytest.fixture
 def login_calls(func_isolated_pio_core, monkeypatch):
     # pylint: disable=unused-argument
+    monkeypatch.delenv("CI", raising=False)
     calls = []
     monkeypatch.setattr(
-        AccountClient,
-        "login_with_device",
-        lambda _self, on_code: calls.append(("device", on_code)),
-    )
-    monkeypatch.setattr(
-        AccountClient,
-        "login",
-        lambda _self, username, password: calls.append(
-            ("password", username, password)
-        ),
+        AccountClient, "login_with_device", lambda _self, on_code: calls.append(on_code)
     )
     return calls
 
 
-def test_login_cmd_without_options_uses_device_login(
-    clirunner, login_calls, monkeypatch
-):
-    monkeypatch.setattr(login_cmd, "has_terminal", lambda: True)
+def test_login_cmd_uses_device_login_without_terminal(clirunner, login_calls):
+    # CliRunner's input is not a terminal: the user copies the URL
     result = clirunner.invoke(login_cmd.account_login_cmd, [])
     assert result.exit_code == 0, result.output
-    assert login_calls == [("device", login_cmd.show_device_code)]
+    assert len(login_calls) == 1
     assert "Successfully logged in!" in result.output
 
 
-def test_login_cmd_without_terminal_reads_password(clirunner, login_calls, monkeypatch):
-    # CI and scripts that pipe the username and password keep working
-    monkeypatch.setattr(login_cmd, "has_terminal", lambda: False)
-    result = clirunner.invoke(login_cmd.account_login_cmd, [], input="u\np\n")
-    assert result.exit_code == 0, result.output
-    assert login_calls == [("password", "u", "p")]
+@pytest.mark.parametrize("option", ["-u", "--username", "-p", "--password"])
+def test_login_cmd_has_no_password_options(clirunner, login_calls, option):
+    result = clirunner.invoke(login_cmd.account_login_cmd, [option, "x"])
+    assert result.exit_code == 2
+    assert "No such option" in result.output
+    assert not login_calls
 
 
-def test_login_cmd_with_options_uses_password(clirunner, login_calls):
-    result = clirunner.invoke(
-        login_cmd.account_login_cmd, ["--username", "u", "--password", "p"]
-    )
-    assert result.exit_code == 0, result.output
-    assert login_calls == [("password", "u", "p")]
-
-
-def test_login_cmd_prompts_for_the_missing_password(clirunner, login_calls):
-    result = clirunner.invoke(login_cmd.account_login_cmd, ["-u", "u"], input="p\n")
-    assert result.exit_code == 0, result.output
-    assert login_calls == [("password", "u", "p")]
-
-
-def test_login_cmd_prompts_for_the_missing_username(clirunner, login_calls):
-    result = clirunner.invoke(login_cmd.account_login_cmd, ["-p", "p"], input="u\n")
-    assert result.exit_code == 0, result.output
-    assert login_calls == [("password", "u", "p")]
-
-
-def test_show_device_code(clirunner, monkeypatch):
-    # pylint: disable=unused-argument
+def test_device_code_prompt(clirunner, monkeypatch):
     opened = []
-    monkeypatch.setattr(login_cmd, "can_open_browser", lambda: True)
-    monkeypatch.setattr(login_cmd.click, "launch", opened.append)
-    result = clirunner.invoke(
-        login_cmd.click.command()(lambda: login_cmd.show_device_code(DEVICE))
-    )
+    monkeypatch.setattr(browser, "can_open_browser", lambda: True)
+    monkeypatch.setattr(browser.click, "launch", opened.append)
+    show = browser.device_code_prompt("To log in", hint="No account yet?")
+    result = clirunner.invoke(browser.click.command()(lambda: show(DEVICE)))
+    assert result.output.startswith("To log in, open this page in your browser:")
     assert DEVICE["verification_uri_complete"] in result.output
-    assert "ABCD-EFGH" in result.output
-    assert "approve access" in result.output
+    assert "shows the code ABCD-EFGH, log in if asked, and approve" in result.output
+    assert "No account yet?" in result.output
     assert opened == [DEVICE["verification_uri_complete"]]
 
 
@@ -295,5 +268,22 @@ def test_can_open_browser(monkeypatch, platform, env, expected):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(login_cmd.sys, "platform", platform)
-    assert login_cmd.can_open_browser() is expected
+    monkeypatch.setattr(browser.sys, "platform", platform)
+    assert browser.can_open_browser() is expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        login_cmd.account_login_cmd,
+        update_cmd.account_update_cmd,
+        password_cmd.account_password_cmd,
+        register_cmd.account_register_cmd,
+    ],
+)
+def test_browser_commands_refuse_in_ci(clirunner, device_server, monkeypatch, command):
+    monkeypatch.setenv("CI", "true")
+    result = clirunner.invoke(command, [])
+    assert result.exit_code != 0
+    assert "PLATFORMIO_AUTH_TOKEN" in str(result.exception)
+    assert not device_server.sent

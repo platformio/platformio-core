@@ -6,10 +6,11 @@
 
 Unlock the true potential of embedded software development with PlatformIO's collaborative ecosystem, embracing declarative principles, test-driven methodologies, and modern toolchains for unrivaled success.
 
-### 6.2.1 (2026-??-??)
+### 6.3.0 (2026-??-??)
 
 - Added support for the [Neovim](https://docs.piolabs.com/guides/ide/neovim) text editor
-- Added login in a web browser to [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login): without options in a terminal, it shows a link and a code to approve the login in a browser, so passwords no longer go through the terminal and single sign-on and two-factor authentication work (`--username` and `--password`, CI and piped input still log in with a password)
+- Added login in a web browser to [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login): without options in a terminal, it shows a link and a code to approve the login in a browser, so passwords no longer go through the terminal and single sign-on and two-factor authentication work
+- `pio account` commands no longer ask for a password: `login` and `register` run in a web browser, `password`, `update` and `forgot` open PlatformIO Account's own pages, and the password and profile options were removed. In CI, use `PLATFORMIO_AUTH_TOKEN`.
 - Improved [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade) to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented `--only-dependencies` option was removed)
 - Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
 - Improved package installation to reuse a downloaded package from the local cache based on its checksum, avoiding repeated downloads when installing the same package again
@@ -18,7 +19,6 @@ Unlock the true potential of embedded software development with PlatformIO's col
 - Declared the package metadata and Python dependencies in `pyproject.toml` and moved the development workflow from `tox` to [uv](https://docs.astral.sh/uv/)
 - Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
 - Fixed an issue where undefine flags with spaces (e.g., `-U MACRO`) in `build_flags` were parsed incorrectly, passing only a bare `-U` to the compiler ([issue #5237](https://github.com/platformio/platformio-core/issues/5237))
-- Fixed an issue where [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login) reported "already authorized" after a password change, which ends all sessions
 - Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
 - Fixed an issue where a network failure during a package download ended in a traceback instead of an error message, and where a failed download could stay in the local cache and break later installations
 - Fixed repeated "Authorization session has been expired" errors on machines whose clock is off, such as boards and containers without RTC or NTP

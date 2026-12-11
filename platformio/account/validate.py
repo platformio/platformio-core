@@ -45,17 +45,6 @@ def validate_email(value):
     return value
 
 
-def validate_password(value):
-    value = str(value).strip() if value else None
-    if not value or not re.match(r"^(?=.*[a-z])(?=.*\d).{8,}$", value):
-        raise click.BadParameter(
-            "Invalid password format. "
-            "Password must contain at least 8 characters"
-            " including a number and a lowercase letter"
-        )
-    return value
-
-
 def validate_teamname(value):
     value = str(value).strip() if value else None
     if not value or not re.match(
