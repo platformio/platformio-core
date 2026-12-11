@@ -25,7 +25,8 @@ import click
 import pytest
 
 from platformio import app
-from platformio.account import browser, keycloak
+from platformio.account import browser
+from platformio.account import pages as account_pages
 from platformio.account.client import AccountClient
 from platformio.account.commands import forgot as forgot_cmd
 from platformio.account.commands import password as password_cmd
@@ -50,7 +51,7 @@ def _come_back(url, **params):
 
 
 def test_action_url():
-    action = keycloak.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("UPDATE_PASSWORD")
     url = action.url()
     action.wait(0)
     assert url.startswith(
@@ -80,7 +81,7 @@ def test_action_url():
 
 
 def test_action_waits_for_its_own_state():
-    action = keycloak.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("UPDATE_PASSWORD")
     url = action.url()
     statuses = []
 
@@ -96,13 +97,13 @@ def test_action_waits_for_its_own_state():
     thread.join()
     assert statuses == [404, 200]
     assert result == {"state": action.state, "code": "c", "kc_action_status": "success"}
-    assert keycloak.check_result(result) is True
+    assert account_pages.check_result(result) is True
 
 
 def test_action_gives_up_after_the_wait():
-    action = keycloak.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("UPDATE_PASSWORD")
     assert action.wait(0) is None
-    assert keycloak.check_result(None) is False
+    assert account_pages.check_result(None) is False
 
 
 @pytest.mark.parametrize(
@@ -117,8 +118,8 @@ def test_action_gives_up_after_the_wait():
     ],
 )
 def test_check_result_errors(result, message):
-    with pytest.raises(keycloak.AccountActionError) as excinfo:
-        keycloak.check_result(result)
+    with pytest.raises(account_pages.AccountActionError) as excinfo:
+        account_pages.check_result(result)
     assert str(excinfo.value) == message
 
 
@@ -196,7 +197,7 @@ def test_password_cmd_cancelled(clirunner, pages):
 def test_password_cmd_without_an_answer(clirunner, pages, monkeypatch):
     # e.g. the page was opened on another machine: it can't come back here
     monkeypatch.setattr(browser.click, "launch", pages.opened.append)
-    monkeypatch.setattr(keycloak, "WAIT_SECONDS", 0)
+    monkeypatch.setattr(account_pages, "WAIT_SECONDS", 0)
     result = clirunner.invoke(password_cmd.account_password_cmd, [])
     assert result.exit_code == 0, result.output
     assert "successfully" not in result.output
@@ -206,8 +207,8 @@ def test_password_cmd_without_an_answer(clirunner, pages, monkeypatch):
 def test_forgot_cmd_opens_the_page(clirunner, pages):
     result = clirunner.invoke(forgot_cmd.account_forgot_cmd, [])
     assert result.exit_code == 0, result.output
-    assert pages.opened == [keycloak.FORGOT_PASSWORD_URL]
-    assert keycloak.FORGOT_PASSWORD_URL.endswith(
+    assert pages.opened == [account_pages.FORGOT_PASSWORD_URL]
+    assert account_pages.FORGOT_PASSWORD_URL.endswith(
         "/login-actions/reset-credentials?client_id=pio-user-api"
     )
     result = clirunner.invoke(forgot_cmd.account_forgot_cmd, ["--username", "u"])

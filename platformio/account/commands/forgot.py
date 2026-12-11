@@ -15,7 +15,7 @@
 import click
 
 from platformio.account.browser import show_page
-from platformio.account.keycloak import FORGOT_PASSWORD_URL
+from platformio.account.pages import FORGOT_PASSWORD_URL
 
 
 @click.command("forgot", short_help="Forgot password")

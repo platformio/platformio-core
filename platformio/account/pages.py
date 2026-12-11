@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Account changes on PlatformIO Account's own pages (Keycloak).
+"""Account changes on PlatformIO Account's own sign-in pages.
 
-A change such as a new password is one Keycloak "application initiated
-action": an authorization request with ``kc_action`` that sends the browser
+A change such as a new password is one "application initiated action" of
+the sign-in service: an authorization request with ``kc_action`` that sends the browser
 back to a listener on this machine (RFC 8252) once the user is done. The
 authorization code it brings is not needed and is dropped."""
 

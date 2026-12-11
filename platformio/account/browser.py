@@ -20,7 +20,7 @@ from typing import Callable, Optional
 
 import click
 
-from platformio.account import keycloak
+from platformio.account import pages
 from platformio.account.client import AccountClient, AccountError
 from platformio.exception import UserSideException
 from platformio.proc import is_ci
@@ -81,7 +81,7 @@ def open_account_page(kc_action: str, intro: str) -> bool:
     """Opens PlatformIO Account's page for one change and waits until the
     browser comes back. True when the page reported the change done, False
     when Core didn't hear back (the change may still be done there)."""
-    action = keycloak.AccountAction(kc_action)
+    action = pages.AccountAction(kc_action)
     show_page(intro, action.url())
     click.echo("")
     if not can_open_browser():
@@ -90,7 +90,7 @@ def open_account_page(kc_action: str, intro: str) -> bool:
             "you're done, but the change still takes effect."
         )
     click.echo("Waiting until you're done on the page... (press Ctrl+C to stop)")
-    done = keycloak.check_result(action.wait())
+    done = pages.check_result(action.wait())
     # the username or email may have changed there
     client = AccountClient()
     try:
