@@ -16,7 +16,6 @@ import json
 import os
 import re
 
-from platformio import fs
 from platformio.project.integration.generator import ProjectGenerator
 
 
@@ -35,7 +34,8 @@ def render_vscode_cpp_properties(defines):
             "cc_flags": [],
             "cxx_flags": [],
             "cc_path": "gcc",
-            "to_unix_path": fs.to_unix_path,
+            # keep backslashes as-is on every OS, Windows would turn them into `/`
+            "to_unix_path": lambda path: path,
             "filter_includes": ProjectGenerator.filter_includes,
         },
     )
