@@ -77,11 +77,11 @@ def show_page(intro: str, url: str) -> None:
         click.launch(url)
 
 
-def open_account_page(kc_action: str, intro: str) -> bool:
+def open_account_page(action: str, intro: str) -> bool:
     """Opens PlatformIO Account's page for one change and waits until the
     browser comes back. True when the page reported the change done, False
     when Core didn't hear back (the change may still be done there)."""
-    action = pages.AccountAction(kc_action)
+    action = pages.AccountAction(action)
     show_page(intro, action.url())
     click.echo("")
     if not can_open_browser():

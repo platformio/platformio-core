@@ -40,6 +40,12 @@ class AccountNotAuthorized(AccountError, UserSideException):
     MESSAGE = "You are not authorized! Please log in to PlatformIO Account."
 
 
+class AccountSessionExpired(AccountNotAuthorized):
+    MESSAGE = (
+        "Your PlatformIO Account session has expired. Please run `pio account login`."
+    )
+
+
 class AccountAlreadyAuthorized(AccountError, UserSideException):
     MESSAGE = "You are already authorized with {0} account."
 
@@ -122,6 +128,7 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                     if response is None or response.status_code not in (401, 403):
                         raise AccountServiceUnavailable() from exc
                     self.delete_local_session()
+                    raise AccountSessionExpired() from exc
         raise AccountNotAuthorized()
 
     def login_with_code(self, client_id, code, redirect_uri, code_verifier=None):
