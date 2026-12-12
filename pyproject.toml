@@ -26,7 +26,7 @@ description = """\
     declarative principles, test-driven methodologies, and \
     modern toolchains for unrivaled success.\
     """
-readme = "README.rst"
+readme = "README.md"
 authors = [{ name = "PlatformIO Labs", email = "contact@piolabs.com" }]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
