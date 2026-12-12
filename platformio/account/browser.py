@@ -48,18 +48,23 @@ def device_code_prompt(
     intro: str, hint: Optional[str] = None
 ) -> Callable[[dict], None]:
     """Shows a device authorization (RFC 8628) to approve in a browser.
-    ``intro`` starts the first line, such as "To log in"."""
+    ``intro`` starts the first line and says what is approved, such as
+    "To log in"."""
 
     def _show(device: dict) -> None:
-        url = device.get("verification_uri_complete") or device["verification_uri"]
-        click.echo("%s, open this page in your browser:" % intro)
+        # Not `verification_uri_complete`: Keycloak's approval page shows neither
+        # the code nor the change, so with the code in the link anyone's link
+        # could be approved. Typing the code from this terminal ties the approval
+        # to this command (RFC 8628, 5.4).
+        url = device["verification_uri"]
+        click.echo(
+            "%s, open this page in your browser and enter the code %s:"
+            % (intro, click.style(device["user_code"], bold=True))
+        )
         click.echo("")
         click.secho("    %s" % url, fg="cyan")
         click.echo("")
-        click.echo(
-            "Check that it shows the code %s, log in if asked, and approve."
-            % click.style(device["user_code"], bold=True)
-        )
+        click.echo("Then log in if asked and approve.")
         if hint:
             click.echo(hint)
         if can_open_browser():
