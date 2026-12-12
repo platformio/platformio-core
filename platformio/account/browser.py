@@ -45,12 +45,11 @@ def refuse_in_ci_for_token(command: str) -> None:
 
 
 def device_code_prompt(
-    intro: str, hint: Optional[str] = None, err: bool = False
+    intro: str, hint: Optional[str] = None
 ) -> Callable[[dict], None]:
     """Shows a device authorization (RFC 8628) to approve in a browser.
     ``intro`` starts the first line and says what is approved, such as
-    "To log in". With ``err`` it goes to stderr, to keep stdout for a
-    command's JSON."""
+    "To log in"."""
 
     def _show(device: dict) -> None:
         # Not `verification_uri_complete`: Keycloak's approval page shows neither
@@ -61,17 +60,16 @@ def device_code_prompt(
         click.echo(
             "%s, open this page in your browser and enter the code %s:"
             % (intro, click.style(device["user_code"], bold=True)),
-            err=err,
         )
-        click.echo("", err=err)
-        click.secho("    %s" % url, fg="cyan", err=err)
-        click.echo("", err=err)
-        click.echo("Then log in if asked and approve.", err=err)
+        click.echo("")
+        click.secho("    %s" % url, fg="cyan")
+        click.echo("")
+        click.echo("Then log in if asked and approve.")
         if hint:
-            click.echo(hint, err=err)
+            click.echo(hint)
         if can_open_browser():
             click.launch(url)
-        click.echo("Waiting for the approval... (press Ctrl+C to cancel)", err=err)
+        click.echo("Waiting for the approval... (press Ctrl+C to cancel)")
 
     return _show
 

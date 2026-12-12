@@ -19,7 +19,6 @@ import time
 
 import pytest
 import requests
-from click.testing import CliRunner
 
 from platformio import app, http
 from platformio.__main__ import cli as pio_cli
@@ -460,46 +459,14 @@ def test_token_create_prompts_for_name(clirunner, logged_in):
         ["--name", "ci", "--scope", "registry:admin"],
         ["--name", "ci", "--expires-in-days", "366"],
         ["--name", "ci", "--expires-in-days", "0"],
+        # removed: the browser confirmation needs a person, so no script reads it
+        ["--name", "ci", "--json-output"],
     ],
 )
 def test_token_create_validates_before_confirming(clirunner, logged_in, args):
     result = clirunner.invoke(token_create.token_create_cmd, args)
     assert result.exit_code == 2, result.output
     assert not logged_in.sent
-
-
-def test_token_create_json_output_keeps_stdout_pure(logged_in):
-    try:
-        runner = CliRunner(mix_stderr=False)  # pylint: disable=unexpected-keyword-arg
-    except TypeError:
-        runner = CliRunner()  # click 8.2+ keeps them apart
-    logged_in.answers.extend(
-        [_response(200, DEVICE), _response(200, {"auth_token": "tok123"})]
-    )
-    result = runner.invoke(
-        token_create.token_create_cmd,
-        ["--name", "ci", "--scope", "registry:publish", "--json-output"],
-    )
-    assert result.exit_code == 0, result.output
-    assert "open this page" in result.stderr
-    assert "Warning" in result.stderr
-    data = json.loads(result.stdout)
-    assert data["auth_token"] == "tok123"
-    assert data["name"] == "ci"
-    assert data["scopes"] == ["registry:publish"]
-    assert data["expires_at"].endswith("Z")
-
-    # the name prompt stays off stdout too
-    logged_in.answers.extend(
-        [_response(200, DEVICE), _response(200, {"auth_token": "tok456"})]
-    )
-    result = runner.invoke(
-        token_create.token_create_cmd, ["--json-output"], input="ci\n"
-    )
-    assert result.exit_code == 0, result.output
-    assert "Token name" in result.stderr
-    # click < 8.2's runner echoes the typed input to stdout; a terminal doesn't
-    assert json.loads(result.stdout.splitlines()[-1])["name"] == "ci"
 
 
 @pytest.mark.parametrize(
