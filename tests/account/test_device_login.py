@@ -27,6 +27,7 @@ from platformio.account.client import (
     AccountClient,
     AccountError,
 )
+from platformio.account.commands import destroy as destroy_cmd
 from platformio.account.commands import login as login_cmd
 from platformio.account.commands import password as password_cmd
 from platformio.account.commands import register as register_cmd
@@ -244,11 +245,16 @@ def test_device_code_prompt(clirunner, monkeypatch):
     monkeypatch.setattr(browser.click, "launch", opened.append)
     show = browser.device_code_prompt("To log in", hint="No account yet?")
     result = clirunner.invoke(browser.click.command()(lambda: show(DEVICE)))
-    assert result.output.startswith("To log in, open this page in your browser:")
-    assert DEVICE["verification_uri_complete"] in result.output
-    assert "shows the code ABCD-EFGH, log in if asked, and approve" in result.output
+    # The page without the code: the user types the code from this terminal,
+    # so a link from someone else can't be approved (RFC 8628, 5.4)
+    assert result.output.startswith(
+        "To log in, open this page in your browser and enter the code ABCD-EFGH:"
+    )
+    assert "    %s\n" % DEVICE["verification_uri"] in result.output
+    assert "user_code=" not in result.output
+    assert "Then log in if asked and approve." in result.output
     assert "No account yet?" in result.output
-    assert opened == [DEVICE["verification_uri_complete"]]
+    assert opened == [DEVICE["verification_uri"]]
 
 
 @pytest.mark.parametrize(
@@ -286,4 +292,87 @@ def test_browser_commands_refuse_in_ci(clirunner, device_server, monkeypatch, co
     result = clirunner.invoke(command, [])
     assert result.exit_code != 0
     assert "PLATFORMIO_AUTH_TOKEN" in str(result.exception)
+    assert not device_server.sent
+
+
+def test_destroy_cmd_confirms_in_browser(clirunner, device_server, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: False)
+    app.set_state_item("account", SESSION)
+    device_server.answers.extend(
+        [
+            _response(200, DEVICE),
+            _pending(),
+            _response(200, {}),
+            _response(200, {}),  # logout
+        ]
+    )
+    result = clirunner.invoke(destroy_cmd.account_destroy_cmd, [], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "To delete your account, open this page" in result.output
+    assert "User account has been destroyed." in result.output
+    assert [
+        (r["method"], r["url"].rsplit("/v1", 1)[1]) for r in device_server.sent
+    ] == [
+        ("POST", "/confirm"),
+        ("DELETE", "/account"),
+        ("DELETE", "/account"),
+        ("POST", "/logout"),
+    ]
+    assert device_server.sent[1]["data"] == {"device_code": "dc"}
+    assert device_server.sent[2]["data"] == {"device_code": "dc"}
+    assert app.get_state_item("account") is None
+
+
+@pytest.mark.parametrize(
+    "answer, message",
+    [
+        (_pending("access_denied"), "The change was not approved."),
+        (_pending("expired_token"), "The confirmation expired."),
+        (
+            _response(
+                403,
+                {
+                    "status": "error",
+                    "code": 403,
+                    "message": "Confirmed with another account",
+                },
+            ),
+            "Approved with another account. Approve as u,",
+        ),
+        (
+            _response(
+                403,
+                {
+                    "status": "error",
+                    "code": 403,
+                    "message": "We can not destroy the u account due to 1 "
+                    "linked resources from registry",
+                },
+            ),
+            "We can not destroy the u account",
+        ),
+    ],
+)
+def test_destroy_cmd_stops_on_error(
+    clirunner, device_server, monkeypatch, answer, message
+):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: False)
+    app.set_state_item("account", SESSION)
+    device_server.answers.extend([_response(200, DEVICE), _pending(), answer])
+    result = clirunner.invoke(destroy_cmd.account_destroy_cmd, [], input="y\n")
+    assert result.exit_code != 0
+    assert str(result.exception).startswith(message)
+    assert "User account has been destroyed." not in result.output
+    assert len(device_server.sent) == 3
+    # still logged in: nothing was deleted
+    assert app.get_state_item("account") == SESSION
+
+
+def test_destroy_cmd_refuses_in_ci(clirunner, device_server, monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    result = clirunner.invoke(destroy_cmd.account_destroy_cmd, [], input="y\n")
+    assert result.exit_code != 0
+    assert "Run it in a terminal." in str(result.exception)
     assert not device_server.sent

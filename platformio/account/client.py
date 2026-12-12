@@ -32,6 +32,15 @@ DEVICE_LOGIN_ERRORS = {
 }
 
 
+# The browser confirmation's errors that end it (the same RFC 8628 errors)
+CONFIRM_ERRORS = {
+    "access_denied": "The change was not approved.",
+    "expired_token": "The confirmation expired. Run the command again.",
+}
+# accounts' 403 when another account approved the confirmation
+CONFIRMED_BY_ANOTHER_ACCOUNT = "Confirmed with another account"
+
+
 class AccountError(PlatformioException):
     MESSAGE = "{0}"
 
@@ -48,6 +57,14 @@ class AccountSessionExpired(AccountNotAuthorized):
 
 class AccountAlreadyAuthorized(AccountError, UserSideException):
     MESSAGE = "You are already authorized with {0} account."
+
+
+class AccountConfirmationError(AccountError, UserSideException):
+    """The browser confirmation ended without an approval: nothing changed"""
+
+
+class AccountChangeRefused(AccountError):
+    """The server refused a change after its browser confirmation"""
 
 
 class AccountServiceUnavailable(AccountError, UserSideException):
@@ -180,18 +197,71 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             raise AccountError(exc) from exc
 
         on_code(device)
+        fetch = super().fetch_json_data  # HTTPClientError: the poll reads it
+        try:
+            data = self._poll_device(
+                device,
+                lambda device_code: fetch(
+                    "post",
+                    "/v1/login/device/token",
+                    data={"device_code": device_code},
+                ),
+                DEVICE_LOGIN_ERRORS,
+                AccountError,
+            )
+        except HTTPClientError as exc:
+            raise AccountError(exc) from exc
+        self.save_local_session(data)
+        return data
+
+    def confirm_change(
+        self, on_code: Callable[[dict], None], send_change: Callable[[str], dict]
+    ) -> dict:
+        """Confirm a change to the account in a browser, instead of a password.
+
+        ``on_code`` gets the device authorization to show, as in
+        ``login_with_device``. ``send_change(device_code)`` sends the change; it
+        is repeated every ``interval`` seconds while the server answers that the
+        approval is pending, which changes nothing. The device code is
+        single-use, so an approval applies the change once."""
+        try:
+            device = super().fetch_json_data(
+                "post", "/v1/confirm", x_with_authorization=True
+            )
+        except HTTPClientError as exc:
+            raise AccountError(exc) from exc
+
+        on_code(device)
+        try:
+            return self._poll_device(
+                device, send_change, CONFIRM_ERRORS, AccountConfirmationError
+            )
+        except HTTPClientError as exc:
+            response = exc.response
+            if (
+                response is not None
+                and response.status_code == 403
+                and exc.message == CONFIRMED_BY_ANOTHER_ACCOUNT
+            ):
+                raise AccountConfirmationError(
+                    "Approved with another account. Approve as %s, the account "
+                    "you're logged in with." % self.get_logged_username()
+                ) from exc
+            raise AccountChangeRefused(exc) from exc
+
+    def _poll_device(self, device, request, errors, error_class):
+        """Calls ``request(device_code)`` every ``interval`` seconds until the
+        device authorization is approved (RFC 8628, 3.4-3.5). Raises
+        ``error_class`` with a message from ``errors`` for an error that ends
+        it, and lets any other HTTPClientError through."""
         interval = device.get("interval") or 5
         deadline = time.monotonic() + device["expires_in"]
         while True:
             time.sleep(interval)
             if time.monotonic() > deadline:
-                raise AccountError(DEVICE_LOGIN_ERRORS["expired_token"])
+                raise error_class(errors["expired_token"])
             try:
-                data = super().fetch_json_data(
-                    "post",
-                    "/v1/login/device/token",
-                    data={"device_code": device["device_code"]},
-                )
+                return request(device["device_code"])
             except HTTPClientError as exc:
                 error = self._device_login_error(exc)
                 if error == "authorization_pending":
@@ -199,9 +269,9 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                 if error == "slow_down":
                     interval += 5  # RFC 8628, 3.5
                     continue
-                raise AccountError(DEVICE_LOGIN_ERRORS.get(error, exc)) from exc
-            self.save_local_session(data)
-            return data
+                if error in errors:
+                    raise error_class(errors[error]) from exc
+                raise
 
     @staticmethod
     def _device_login_error(exc: HTTPClientError) -> Optional[str]:
@@ -277,11 +347,17 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             .get("username")
         )
 
-    def destroy_account(self):
-        return self.fetch_json_data(
-            "delete",
-            "/v1/account",
-            x_with_authorization=True,
+    def destroy_account(self, on_code: Callable[[dict], None]) -> dict:
+        """Delete the account once the user confirms it in a browser"""
+        fetch = super().fetch_json_data  # HTTPClientError: the poll reads it
+        return self.confirm_change(
+            on_code,
+            lambda device_code: fetch(
+                "delete",
+                "/v1/account",
+                data={"device_code": device_code},
+                x_with_authorization=True,
+            ),
         )
 
     def create_org(self, orgname, email, displayname):

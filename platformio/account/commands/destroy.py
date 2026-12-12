@@ -14,11 +14,17 @@
 
 import click
 
+from platformio.account.browser import device_code_prompt, refuse_in_ci
 from platformio.account.client import AccountClient, AccountNotAuthorized
 
 
 @click.command("destroy", short_help="Destroy account")
 def account_destroy_cmd():
+    # API tokens can't delete an account, so PLATFORMIO_AUTH_TOKEN is no way out
+    refuse_in_ci(
+        "`pio account destroy` needs a web browser, so it doesn't run in CI. "
+        "Run it in a terminal."
+    )
     client = AccountClient()
     click.confirm(
         "Are you sure you want to delete the %s user account?\n"
@@ -26,7 +32,7 @@ def account_destroy_cmd():
         % client.get_logged_username(),
         abort=True,
     )
-    client.destroy_account()
+    client.destroy_account(device_code_prompt("To delete your account"))
     try:
         client.logout()
     except AccountNotAuthorized:
