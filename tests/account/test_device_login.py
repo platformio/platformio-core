@@ -19,6 +19,7 @@ import time
 
 import pytest
 import requests
+from click.testing import CliRunner
 
 from platformio import app, http
 from platformio.account import browser
@@ -32,6 +33,10 @@ from platformio.account.commands import login as login_cmd
 from platformio.account.commands import password as password_cmd
 from platformio.account.commands import register as register_cmd
 from platformio.account.commands import update as update_cmd
+from platformio.account.token import cli as token_cli
+from platformio.account.token.commands import create as token_create
+from platformio.account.token.commands import list as token_list
+from platformio.account.token.commands import revoke as token_revoke
 
 DEVICE = {
     "device_code": "dc",
@@ -376,3 +381,264 @@ def test_destroy_cmd_refuses_in_ci(clirunner, device_server, monkeypatch):
     assert result.exit_code != 0
     assert "Run it in a terminal." in str(result.exception)
     assert not device_server.sent
+
+
+def _sent_routes(device_server):
+    return [(r["method"], r["url"].rsplit("/v1", 1)[1]) for r in device_server.sent]
+
+
+@pytest.fixture
+def logged_in(device_server, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: False)
+    app.set_state_item("account", SESSION)
+    return device_server
+
+
+def test_token_create_confirms_in_browser(clirunner, logged_in):
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _pending(), _response(200, {"auth_token": "tok123"})]
+    )
+    result = clirunner.invoke(
+        token_create.token_create_cmd,
+        ["--name", "ci", "--scope", "registry:publish", "--scope", "registry:read"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "To create an API token, open this page" in result.output
+    assert "\ntok123\n" in result.output
+    assert "It is shown only now: store it safely." in result.output
+    # the order of the five scopes, not the order of the options
+    assert "Scopes: registry:read, registry:publish" in result.output
+    assert "Expires: 2024-11-13 (UTC)" in result.output
+    assert "Warning" not in result.output
+    assert _sent_routes(logged_in) == [
+        ("POST", "/confirm"),
+        ("POST", "/token"),
+        ("POST", "/token"),
+    ]
+    assert logged_in.sent[2]["data"] == {
+        "device_code": "dc",
+        "name": "ci",
+        "scopes": "registry:read registry:publish",
+        "expires_in_days": 365,
+    }
+
+
+def test_token_create_warns_without_registry_read(clirunner, logged_in):
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _response(200, {"auth_token": "tok123"})]
+    )
+    result = clirunner.invoke(
+        token_create.token_create_cmd,
+        ["--name", "ci", "--scope", "registry:publish", "--expires-in-days", "30"],
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.index(
+        'private packages look "not found"'
+    ) < result.output.index("open this page")
+    assert logged_in.sent[1]["data"]["scopes"] == "registry:publish"
+    assert logged_in.sent[1]["data"]["expires_in_days"] == 30
+
+
+def test_token_create_prompts_for_name(clirunner, logged_in):
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _response(200, {"auth_token": "tok123"})]
+    )
+    result = clirunner.invoke(token_create.token_create_cmd, [], input="my laptop\n")
+    assert result.exit_code == 0, result.output
+    assert "Token name:" in result.output
+    assert logged_in.sent[1]["data"]["name"] == "my laptop"
+    assert logged_in.sent[1]["data"]["scopes"] == "registry:read"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--name", ""],
+        ["--name", "x" * 101],
+        ["--name", "ci", "--scope", "registry:admin"],
+        ["--name", "ci", "--expires-in-days", "366"],
+        ["--name", "ci", "--expires-in-days", "0"],
+    ],
+)
+def test_token_create_validates_before_confirming(clirunner, logged_in, args):
+    result = clirunner.invoke(token_create.token_create_cmd, args)
+    assert result.exit_code == 2, result.output
+    assert not logged_in.sent
+
+
+def test_token_create_json_output_keeps_stdout_pure(logged_in):
+    try:
+        runner = CliRunner(mix_stderr=False)  # pylint: disable=unexpected-keyword-arg
+    except TypeError:
+        runner = CliRunner()  # click 8.2+ keeps them apart
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _response(200, {"auth_token": "tok123"})]
+    )
+    result = runner.invoke(
+        token_create.token_create_cmd,
+        ["--name", "ci", "--scope", "registry:publish", "--json-output"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "open this page" in result.stderr
+    assert "Warning" in result.stderr
+    data = json.loads(result.stdout)
+    assert data["auth_token"] == "tok123"
+    assert data["name"] == "ci"
+    assert data["scopes"] == ["registry:publish"]
+    assert data["expires_at"].endswith("Z")
+
+    # the name prompt stays off stdout too
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _response(200, {"auth_token": "tok456"})]
+    )
+    result = runner.invoke(
+        token_create.token_create_cmd, ["--json-output"], input="ci\n"
+    )
+    assert result.exit_code == 0, result.output
+    assert "Token name" in result.stderr
+    # click < 8.2's runner echoes the typed input to stdout; a terminal doesn't
+    assert json.loads(result.stdout.splitlines()[-1])["name"] == "ci"
+
+
+@pytest.mark.parametrize(
+    "answer, message",
+    [
+        (_pending("access_denied"), "The change was not approved."),
+        (
+            _response(
+                400,
+                {
+                    "status": "error",
+                    "code": 400,
+                    "message": "You have 50 API tokens, the most there can be: "
+                    "revoke a token first",
+                },
+            ),
+            "You have 50 API tokens",
+        ),
+    ],
+)
+def test_token_create_stops_on_error(clirunner, logged_in, answer, message):
+    logged_in.answers.extend([_response(200, DEVICE), answer])
+    result = clirunner.invoke(token_create.token_create_cmd, ["--name", "ci"])
+    assert result.exit_code != 0
+    assert str(result.exception).startswith(message)
+    assert "tok123" not in result.output
+
+
+def test_token_create_refuses_in_ci(clirunner, device_server, monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    result = clirunner.invoke(token_create.token_create_cmd, ["--name", "ci"])
+    assert result.exit_code != 0
+    assert "Run it in a terminal." in str(result.exception)
+    assert not device_server.sent
+
+
+def test_token_list_renders_tokens(clirunner, logged_in):
+    logged_in.answers.append(
+        _response(
+            200,
+            [
+                {
+                    "id": "t2",
+                    "name": "",
+                    "scopes": ["registry:read"],
+                    "created_at": "2026-12-01T10:00:00Z",
+                    "expires_at": "2027-12-01T10:00:00Z",
+                    "last_used_at": None,
+                    "last_used_ip": None,
+                    "last_used_client": None,
+                },
+                {
+                    "id": "t1",
+                    "name": "old",
+                    "scopes": ["registry:read", "registry:publish"],
+                    "created_at": "2020-01-01T10:00:00Z",
+                    "expires_at": "2021-01-01T10:00:00Z",
+                    "last_used_at": "2020-06-02T08:00:00Z",
+                    "last_used_ip": "1.2.3.4",
+                    "last_used_client": "PlatformIO Core 6.2.0",
+                },
+            ],
+        )
+    )
+    result = clirunner.invoke(token_list.token_list_cmd, [])
+    assert result.exit_code == 0, result.output
+    assert _sent_routes(logged_in) == [("GET", "/tokens")]
+    lines = result.output.splitlines()
+    assert lines[0].split() == [
+        "ID",
+        "Name",
+        "Scopes",
+        "Created",
+        "Expires",
+        "Last",
+        "used",
+    ]
+    assert lines[1].split() == [
+        "t2",
+        "registry:read",
+        "2026-12-01",
+        "2027-12-01",
+        "never",
+    ]
+    assert lines[2].split(None, 2)[0] == "t1"
+    assert "registry:read, registry:publish" in lines[2]
+    assert "2020-01-01  expired" in lines[2]
+    assert "2020-06-02 (PlatformIO Core 6.2.0)" in lines[2]
+
+
+def test_token_list_empty_and_json(clirunner, logged_in):
+    logged_in.answers.extend([_response(200, []), _response(200, [{"id": "t1"}])])
+    result = clirunner.invoke(token_list.token_list_cmd, [])
+    assert result.output.strip() == "You have no API tokens"
+    result = clirunner.invoke(token_list.token_list_cmd, ["--json-output"])
+    assert json.loads(result.output) == [{"id": "t1"}]
+
+
+def test_token_revoke(clirunner, logged_in):
+    logged_in.answers.append(_response(200, {}))
+    result = clirunner.invoke(token_revoke.token_revoke_cmd, ["t1"])
+    assert result.exit_code == 0, result.output
+    assert "API token t1 revoked." in result.output
+    assert _sent_routes(logged_in) == [("DELETE", "/tokens/t1")]
+
+
+def test_token_revoke_unknown_id(clirunner, logged_in):
+    logged_in.answers.append(
+        _response(
+            404, {"status": "error", "code": 404, "message": "API token not found"}
+        )
+    )
+    result = clirunner.invoke(token_revoke.token_revoke_cmd, ["nope"])
+    assert result.exit_code != 0
+    assert str(result.exception) == "API token not found"
+
+
+def test_token_revoke_all_asks_first(clirunner, logged_in):
+    logged_in.answers.append(_response(200, {"revoked": 3}))
+    result = clirunner.invoke(token_revoke.token_revoke_cmd, ["--all"], input="n\n")
+    assert result.exit_code != 0
+    assert not logged_in.sent
+    result = clirunner.invoke(token_revoke.token_revoke_cmd, ["--all"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "3 API tokens revoked." in result.output
+    assert _sent_routes(logged_in) == [("DELETE", "/tokens")]
+
+
+@pytest.mark.parametrize("args", [[], ["t1", "--all"]])
+def test_token_revoke_needs_an_id_or_all(clirunner, logged_in, args):
+    result = clirunner.invoke(token_revoke.token_revoke_cmd, args)
+    assert result.exit_code == 2
+    assert not logged_in.sent
+
+
+def test_token_group_prints_help_only(clirunner, logged_in):
+    result = clirunner.invoke(token_cli.account_token_cmd, [])
+    assert "create" in result.output and "list" in result.output
+    assert "revoke" in result.output
+    assert not logged_in.sent
+    result = clirunner.invoke(token_cli.account_token_cmd, ["-p", "secret"])
+    assert result.exit_code == 2
+    assert "No such option" in result.output

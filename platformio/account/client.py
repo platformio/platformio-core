@@ -14,7 +14,8 @@
 
 import os
 import time
-from typing import Callable, Optional
+from typing import Callable, List, Optional
+from urllib.parse import quote
 
 from platformio import __accounts_api__, app
 from platformio.exception import PlatformioException, UserSideException
@@ -39,6 +40,17 @@ CONFIRM_ERRORS = {
 }
 # accounts' 403 when another account approved the confirmation
 CONFIRMED_BY_ANOTHER_ACCOUNT = "Confirmed with another account"
+
+
+# The scopes of an API token, in accounts' order
+TOKEN_SCOPES = (
+    "registry:read",
+    "registry:publish",
+    "registry:unpublish",
+    "registry:access",
+    "account:orgs",
+)
+TOKEN_NAME_MAX_LENGTH = 100
 
 
 class AccountError(PlatformioException):
@@ -295,13 +307,43 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             pass
         return True
 
-    def auth_token(self, password, regenerate):
+    def create_token(
+        self,
+        on_code: Callable[[dict], None],
+        name: str,
+        scopes: List[str],
+        expires_in_days: int,
+    ) -> str:
+        """Create an API token once the user confirms it in a browser"""
+        fetch = super().fetch_json_data  # HTTPClientError: the poll reads it
+        result = self.confirm_change(
+            on_code,
+            lambda device_code: fetch(
+                "post",
+                "/v1/token",
+                data={
+                    "device_code": device_code,
+                    "name": name,
+                    "scopes": " ".join(scopes),
+                    "expires_in_days": expires_in_days,
+                },
+                x_with_authorization=True,
+            ),
+        )
+        return result["auth_token"]
+
+    def list_tokens(self) -> List[dict]:
+        return self.fetch_json_data("get", "/v1/tokens", x_with_authorization=True)
+
+    def revoke_token(self, token_id: str) -> dict:
         return self.fetch_json_data(
-            "post",
-            "/v1/token",
-            data={"password": password, "regenerate": 1 if regenerate else 0},
+            "delete",
+            "/v1/tokens/%s" % quote(token_id, safe=""),
             x_with_authorization=True,
-        ).get("auth_token")
+        )
+
+    def revoke_tokens(self) -> dict:
+        return self.fetch_json_data("delete", "/v1/tokens", x_with_authorization=True)
 
     def get_account_info(self, offline=False, refresh=False):
         """The account's summary, cached for a week. ``refresh`` fetches it
