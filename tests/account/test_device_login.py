@@ -22,6 +22,7 @@ import requests
 from click.testing import CliRunner
 
 from platformio import app, http
+from platformio.__main__ import cli as pio_cli
 from platformio.account import browser
 from platformio.account.client import (
     AccountAlreadyAuthorized,
@@ -32,8 +33,8 @@ from platformio.account.commands import destroy as destroy_cmd
 from platformio.account.commands import login as login_cmd
 from platformio.account.commands import password as password_cmd
 from platformio.account.commands import register as register_cmd
+from platformio.account.commands import token as token_group
 from platformio.account.commands import update as update_cmd
-from platformio.account.token import cli as token_cli
 from platformio.account.token.commands import create as token_create
 from platformio.account.token.commands import list as token_list
 from platformio.account.token.commands import revoke as token_revoke
@@ -635,10 +636,19 @@ def test_token_revoke_needs_an_id_or_all(clirunner, logged_in, args):
 
 
 def test_token_group_prints_help_only(clirunner, logged_in):
-    result = clirunner.invoke(token_cli.account_token_cmd, [])
+    result = clirunner.invoke(token_group.account_token_cmd, [])
     assert "create" in result.output and "list" in result.output
     assert "revoke" in result.output
     assert not logged_in.sent
-    result = clirunner.invoke(token_cli.account_token_cmd, ["-p", "secret"])
+    result = clirunner.invoke(token_group.account_token_cmd, ["-p", "secret"])
     assert result.exit_code == 2
     assert "No such option" in result.output
+
+
+def test_token_group_is_found_by_the_pio_command(clirunner):
+    # through the real entry point: it looks up commands by their `cli.py`
+    result = clirunner.invoke(pio_cli, ["--help"])
+    assert result.exit_code == 0, result.output
+    result = clirunner.invoke(pio_cli, ["account", "token", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "revoke" in result.output

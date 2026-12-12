@@ -21,8 +21,8 @@ from platformio.account.commands.logout import account_logout_cmd
 from platformio.account.commands.password import account_password_cmd
 from platformio.account.commands.register import account_register_cmd
 from platformio.account.commands.show import account_show_cmd
+from platformio.account.commands.token import account_token_cmd
 from platformio.account.commands.update import account_update_cmd
-from platformio.account.token.cli import account_token_cmd
 
 
 @click.group(
