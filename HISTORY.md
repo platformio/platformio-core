@@ -8,21 +8,47 @@ Unlock the true potential of embedded software development with PlatformIO's col
 
 ### 6.3.0 (2026-??-??)
 
-- Added support for the [Neovim](https://docs.piolabs.com/guides/ide/neovim) text editor
-- Added login in a web browser to [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login): without options in a terminal, it shows a link and a code to approve the login in a browser, so passwords no longer go through the terminal and single sign-on and two-factor authentication work
-- `pio account` commands no longer ask for a password: `login` and `register` run in a web browser, `password`, `update` and `forgot` open PlatformIO Account's own pages, and the password and profile options were removed. In CI, use `PLATFORMIO_AUTH_TOKEN`. `pio account token` creates, lists and revokes API tokens with scopes and an expiry (up to 365 days); `pio account token --password/--regenerate` was removed. Tokens created before 6.3.0 stop working on 2027-12-31.
-- Improved [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade) to upgrade PlatformIO Core and its Python dependencies in a single step, so a dependency conflict now stops the upgrade instead of leaving a new PlatformIO Core with outdated dependencies (the undocumented `--only-dependencies` option was removed)
-- Improved package installation speed, especially for projects with many dependencies, by removing a fixed delay between PlatformIO Registry requests
-- Improved package installation to reuse a downloaded package from the local cache based on its checksum, avoiding repeated downloads when installing the same package again
-- Preserved custom formatting, comments, and settings in `.vscode/extensions.json` during project IDE initialization instead of unconditionally overwriting the file ([issue #5473](https://github.com/platformio/platformio-core/issues/5473))
-- Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
-- Improved the error shown when the PlatformIO Account session has expired: it now says so and asks to run `pio account login`
-- Declared the package metadata and Python dependencies in `pyproject.toml` and moved the development workflow from `tox` to [uv](https://docs.astral.sh/uv/)
-- Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
-- Fixed an issue where undefine flags with spaces (e.g., `-U MACRO`) in `build_flags` were parsed incorrectly, passing only a bare `-U` to the compiler ([issue #5237](https://github.com/platformio/platformio-core/issues/5237))
-- Fixed an issue where package installation could hang indefinitely when the network connection stalled during a download
-- Fixed an issue where a network failure during a package download ended in a traceback instead of an error message, and where a failed download could stay in the local cache and break later installations
+PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introduces scoped API tokens, and makes package installation faster and more robust on slow or unreliable networks.
+
+#### Breaking changes
+
+- `pio account` commands no longer accept or ask for a password. Removed the `-u/--username` and `-p/--password` options of `login`, the options of `register`, `password` and `forgot`, the profile options of `update` (`--email` stays), and `pio account token --password/--regenerate`. In CI and scripts, sign in with [PLATFORMIO_AUTH_TOKEN](https://docs.piolabs.com/reference/environment-variables#envvar-PLATFORMIO_AUTH_TOKEN) and a token from [pio account token create](https://docs.piolabs.com/reference/cli/pio-account/token/create)
+- API tokens created before 6.3.0 stop working on 2027-12-31; create a new one with [pio account token create](https://docs.piolabs.com/reference/cli/pio-account/token/create)
+- Removed the undocumented `--only-dependencies` option of [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade)
+
+#### PlatformIO Account
+
+- Added login in a web browser to [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login): it shows a link and a code to approve in a browser, so passwords never go through the terminal, and single sign-on and two-factor authentication work
+- Moved `pio account register` to a web browser; `password`, `update` and `forgot` now open the matching PlatformIO Account pages, and `destroy` is confirmed in a web browser
+- Added [pio account token](https://docs.piolabs.com/reference/cli/pio-account/token) to create, list and revoke API tokens with scopes and an expiry of up to 365 days
+- Kept the session when a token refresh fails because of a server or network error, instead of logging out
+- Improved the message shown when the session has expired: it now says so and asks to run `pio account login`
 - Fixed repeated "Authorization session has been expired" errors on machines whose clock is off, such as boards and containers without RTC or NTP
+
+#### Package Management
+
+- Sped up package installation, especially for projects with many dependencies
+- Reused a downloaded package from the local cache based on its checksum, avoiding repeated downloads of the same package
+- Showed the PlatformIO Registry's own message, including when to retry, when it refuses a package download
+- Fixed package installation hanging indefinitely when the network connection stalled during a download
+- Fixed a traceback on a network failure during a package download, and a failed download that stayed in the local cache and broke later installations
+
+#### Build System
+
+- Fixed undefine flags with a space (e.g., `-U MACRO`) in `build_flags` being passed to the compiler as a bare `-U` ([issue #5237](https://github.com/platformio/platformio-core/issues/5237))
+
+#### IDE Integration
+
+- Added support for the [Neovim](https://docs.piolabs.com/guides/ide/neovim) text editor
+- Preserved custom formatting, comments, and settings in `.vscode/extensions.json` during project initialization instead of overwriting the file ([issue #5473](https://github.com/platformio/platformio-core/issues/5473))
+
+#### Command Line and Installation
+
+- Improved [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade) to upgrade PlatformIO Core and its Python dependencies in one step, so a dependency conflict stops the upgrade instead of leaving PlatformIO Core with outdated dependencies
+- Showed a clear error with the command to install `zeroconf` by hand when [pio device list --mdns](https://docs.piolabs.com/reference/cli/pio-device/list#cmdoption-pio-device-list-mdns) cannot install it
+- Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
+- Fixed a lost login and settings when several PlatformIO processes (such as those started by an IDE) read and write the PlatformIO state at the same time
+- Fixed an empty error message when the PlatformIO API could not be reached; it now names the cause and the host
 
 ### 6.2.0 (2026-09-05)
 
