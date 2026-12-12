@@ -75,6 +75,10 @@ class AccountConfirmationError(AccountError, UserSideException):
     """The browser confirmation ended without an approval: nothing changed"""
 
 
+class AccountDeviceLoginEnded(AccountError, UserSideException):
+    """The device login ended without an approval: it expired or was denied"""
+
+
 class AccountChangeRefused(AccountError):
     """The server refused a change after its browser confirmation"""
 
@@ -219,7 +223,7 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
                     data={"device_code": device_code},
                 ),
                 DEVICE_LOGIN_ERRORS,
-                AccountError,
+                AccountDeviceLoginEnded,
             )
         except HTTPClientError as exc:
             raise AccountError(exc) from exc
