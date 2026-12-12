@@ -31,7 +31,7 @@ __email__ = "contact@piolabs.com"
 __license__ = "Apache Software License"
 __copyright__ = "Copyright 2014-present PlatformIO Labs"
 
-__accounts_api__ = "https://api.accounts.platformio.org"
+__accounts_api__ = "https://api.accounts.piolabs.com"
 __registry_mirror_hosts__ = [
     "registry.platformio.org",
     "registry.nm1.platformio.org",

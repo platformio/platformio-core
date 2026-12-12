@@ -51,13 +51,11 @@ def _come_back(url, **params):
 
 
 def test_action_url():
-    action = account_pages.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("update-password")
     url = action.url()
     action.wait(0)
-    assert url.startswith(
-        "https://auth.accounts.platformio.org/realms/pioaccount"
-        "/protocol/openid-connect/auth?"
-    )
+    # only the account service's host: it sends the browser on to sign-in
+    assert url.startswith("https://api.accounts.piolabs.com/v1/pages/update-password?")
     query = _query(url)
     verifier_free = {
         key: value
@@ -68,7 +66,6 @@ def test_action_url():
         "client_id": "pio-user-api",
         "response_type": "code",
         "scope": "openid",
-        "kc_action": "UPDATE_PASSWORD",
         "code_challenge_method": "S256",
     }
     assert query["state"] == action.state
@@ -81,7 +78,7 @@ def test_action_url():
 
 
 def test_action_waits_for_its_own_state():
-    action = account_pages.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("update-password")
     url = action.url()
     statuses = []
 
@@ -101,7 +98,7 @@ def test_action_waits_for_its_own_state():
 
 
 def test_action_gives_up_after_the_wait():
-    action = account_pages.AccountAction("UPDATE_PASSWORD")
+    action = account_pages.AccountAction("update-password")
     assert action.wait(0) is None
     assert account_pages.check_result(None) is False
 
@@ -155,17 +152,21 @@ def pages(func_isolated_pio_core, monkeypatch):
     return Pages()
 
 
+def _page(url):
+    return urlparse(url).path
+
+
 @pytest.mark.parametrize(
-    "args, kc_action, message",
+    "args, page, message",
     [
-        ([], "UPDATE_PROFILE", "Profile successfully updated!"),
-        (["--email"], "UPDATE_EMAIL", "confirm the new address"),
+        ([], "/v1/pages/update-profile", "Profile successfully updated!"),
+        (["--email"], "/v1/pages/update-email", "confirm the new address"),
     ],
 )
-def test_update_cmd_opens_the_page(clirunner, pages, args, kc_action, message):
+def test_update_cmd_opens_the_page(clirunner, pages, args, page, message):
     result = clirunner.invoke(update_cmd.account_update_cmd, args)
     assert result.exit_code == 0, result.output
-    assert [_query(url)["kc_action"] for url in pages.opened] == [kc_action]
+    assert [_page(url) for url in pages.opened] == [page]
     assert message in result.output
     # the username or email may have changed on the page
     assert pages.refreshed == [True]
@@ -181,7 +182,7 @@ def test_update_cmd_has_no_value_options(clirunner, pages, option):
 def test_password_cmd_opens_the_page(clirunner, pages):
     result = clirunner.invoke(password_cmd.account_password_cmd, [])
     assert result.exit_code == 0, result.output
-    assert [_query(url)["kc_action"] for url in pages.opened] == ["UPDATE_PASSWORD"]
+    assert [_page(url) for url in pages.opened] == ["/v1/pages/update-password"]
     assert "Password successfully changed!" in result.output
 
 
@@ -207,10 +208,10 @@ def test_password_cmd_without_an_answer(clirunner, pages, monkeypatch):
 def test_forgot_cmd_opens_the_page(clirunner, pages):
     result = clirunner.invoke(forgot_cmd.account_forgot_cmd, [])
     assert result.exit_code == 0, result.output
-    assert pages.opened == [account_pages.FORGOT_PASSWORD_URL]
-    assert account_pages.FORGOT_PASSWORD_URL.endswith(
-        "/login-actions/reset-credentials?client_id=pio-user-api"
-    )
+    assert pages.opened == [
+        "https://api.accounts.piolabs.com/v1/pages/forgot-password"
+        "?client_id=pio-user-api"
+    ]
     result = clirunner.invoke(forgot_cmd.account_forgot_cmd, ["--username", "u"])
     assert result.exit_code == 2
 

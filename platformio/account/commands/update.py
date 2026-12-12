@@ -24,13 +24,13 @@ from platformio.account.browser import open_account_page, refuse_in_ci_for_token
 def account_update_cmd(email):
     refuse_in_ci_for_token("update")
     if email:
-        if open_account_page("UPDATE_EMAIL", "To change your email address"):
+        if open_account_page("update-email", "To change your email address"):
             click.secho(
                 "If asked, confirm the new address with the link sent to it.",
                 fg="green",
             )
         return
     if open_account_page(
-        "UPDATE_PROFILE", "To change your username, first or last name"
+        "update-profile", "To change your username, first or last name"
     ):
         click.secho("Profile successfully updated!", fg="green")

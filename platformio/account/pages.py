@@ -14,8 +14,8 @@
 
 """Account changes on PlatformIO Account's own sign-in pages.
 
-A change such as a new password is one "application initiated action" of
-the sign-in service: an authorization request with ``kc_action`` that sends the browser
+A change such as a new password is one page of the account service
+(``/v1/pages/<action>``): an authorization request that sends the browser
 back to a listener on this machine (RFC 8252) once the user is done. The
 authorization code it brings is not needed and is dropped."""
 
@@ -27,15 +27,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Optional
 from urllib.parse import parse_qs, urlencode, urlparse
 
+from platformio import __accounts_api__
 from platformio.account.client import AccountError
 from platformio.exception import UserSideException
 
-AUTH_URL = "https://auth.accounts.platformio.org/realms/pioaccount"
 CLIENT_ID = "pio-user-api"
-FORGOT_PASSWORD_URL = "%s/login-actions/reset-credentials?%s" % (
-    AUTH_URL,
-    urlencode({"client_id": CLIENT_ID}),
-)
 # How long to wait for the browser to come back
 WAIT_SECONDS = 10 * 60
 
@@ -49,11 +45,18 @@ class AccountActionError(AccountError, UserSideException):
     pass
 
 
-class AccountAction:
-    """One ``kc_action`` with a loopback listener on a free port"""
+def page_url(action: str, **params: str) -> str:
+    """The account service's page for ``action``, such as "update-password";
+    it sends the browser on to the sign-in service"""
+    query = dict(client_id=CLIENT_ID, **params)
+    return "%s/v1/pages/%s?%s" % (__accounts_api__, action, urlencode(query))
 
-    def __init__(self, kc_action: str):
-        self.kc_action = kc_action
+
+class AccountAction:
+    """One page's change with a loopback listener on a free port"""
+
+    def __init__(self, action: str):
+        self.action = action
         self.state = secrets.token_urlsafe(32)
         self.result: Optional[dict] = None
         self._server = HTTPServer(("127.0.0.1", 0), self._make_handler())
@@ -70,17 +73,15 @@ class AccountAction:
             .decode()
             .rstrip("=")
         )
-        query = {
-            "client_id": CLIENT_ID,
-            "redirect_uri": self.redirect_uri,
-            "response_type": "code",
-            "scope": "openid",
-            "kc_action": self.kc_action,
-            "state": self.state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        }
-        return "%s/protocol/openid-connect/auth?%s" % (AUTH_URL, urlencode(query))
+        return page_url(
+            self.action,
+            redirect_uri=self.redirect_uri,
+            response_type="code",
+            scope="openid",
+            state=self.state,
+            code_challenge=challenge,
+            code_challenge_method="S256",
+        )
 
     def wait(self, seconds: Optional[float] = None) -> Optional[dict]:
         """The redirect's query once the browser comes back with this

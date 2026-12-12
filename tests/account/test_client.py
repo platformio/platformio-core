@@ -26,6 +26,7 @@ from platformio.account.client import (
     AccountError,
     AccountNotAuthorized,
     AccountServiceUnavailable,
+    AccountSessionExpired,
 )
 
 SESSION = {"auth": {"access_token": "a", "refresh_token": "r"}, "email": "e"}
@@ -66,16 +67,30 @@ def refresh_answers(func_isolated_pio_core, tmp_path, monkeypatch):
     return _answer
 
 
-def test_refresh_rejected_deletes_local_session(refresh_answers):
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_refresh_rejected_deletes_local_session(refresh_answers, status_code):
     refresh_answers(
         _response(
-            403,
+            status_code,
             '{"message": "Authorization session has been expired. Please, re-login."}',
         )
     )
-    with pytest.raises(AccountNotAuthorized):
+    with pytest.raises(AccountSessionExpired) as excinfo:
         AccountClient().fetch_authentication_token()
+    assert str(excinfo.value) == (
+        "Your PlatformIO Account session has expired. Please run `pio account login`."
+    )
+    # still an AccountNotAuthorized for those who catch that
+    assert isinstance(excinfo.value, AccountNotAuthorized)
     assert app.get_state_item("account") is None
+
+
+def test_no_session_is_not_an_expired_one(refresh_answers):
+    # pylint: disable=unused-argument
+    app.delete_state_item("account")
+    with pytest.raises(AccountNotAuthorized) as excinfo:
+        AccountClient().fetch_authentication_token()
+    assert not isinstance(excinfo.value, AccountSessionExpired)
 
 
 @pytest.mark.parametrize(

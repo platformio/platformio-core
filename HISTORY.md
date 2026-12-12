@@ -16,6 +16,7 @@ Unlock the true potential of embedded software development with PlatformIO's col
 - Improved package installation to reuse a downloaded package from the local cache based on its checksum, avoiding repeated downloads when installing the same package again
 - Preserved custom formatting, comments, and settings in `.vscode/extensions.json` during project IDE initialization instead of unconditionally overwriting the file ([issue #5473](https://github.com/platformio/platformio-core/issues/5473))
 - Kept the PlatformIO Account session when a token refresh fails because of a server or network error instead of logging out
+- Improved the error shown when the PlatformIO Account session has expired: it now says so and asks to run `pio account login`
 - Declared the package metadata and Python dependencies in `pyproject.toml` and moved the development workflow from `tox` to [uv](https://docs.astral.sh/uv/)
 - Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
 - Fixed an issue where undefine flags with spaces (e.g., `-U MACRO`) in `build_flags` were parsed incorrectly, passing only a bare `-U` to the compiler ([issue #5237](https://github.com/platformio/platformio-core/issues/5237))

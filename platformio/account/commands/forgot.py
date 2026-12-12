@@ -15,9 +15,9 @@
 import click
 
 from platformio.account.browser import show_page
-from platformio.account.pages import FORGOT_PASSWORD_URL
+from platformio.account.pages import page_url
 
 
 @click.command("forgot", short_help="Forgot password")
 def account_forgot_cmd():
-    show_page("To reset your password", FORGOT_PASSWORD_URL)
+    show_page("To reset your password", page_url("forgot-password"))
