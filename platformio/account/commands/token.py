@@ -12,21 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import json
-
 import click
 
-from platformio.account.client import AccountClient
+from platformio.account.token.commands.create import token_create_cmd
+from platformio.account.token.commands.list import token_list_cmd
+from platformio.account.token.commands.revoke import token_revoke_cmd
 
 
-@click.command("token", short_help="Get or regenerate Authentication Token")
-@click.option("-p", "--password", prompt=True, hide_input=True)
-@click.option("--regenerate", is_flag=True)
-@click.option("--json-output", is_flag=True)
-def account_token_cmd(password, regenerate, json_output):
-    client = AccountClient()
-    auth_token = client.auth_token(password, regenerate)
-    if json_output:
-        click.echo(json.dumps({"status": "success", "result": auth_token}))
-        return
-    click.secho("Personal Authentication Token: %s" % auth_token, fg="green")
+@click.group(
+    "token",
+    commands=[
+        token_create_cmd,
+        token_list_cmd,
+        token_revoke_cmd,
+    ],
+    short_help="Manage API tokens",
+)
+def account_token_cmd():
+    pass
