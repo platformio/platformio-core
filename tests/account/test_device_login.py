@@ -652,3 +652,43 @@ def test_token_group_is_found_by_the_pio_command(clirunner):
     result = clirunner.invoke(pio_cli, ["account", "token", "--help"])
     assert result.exit_code == 0, result.output
     assert "revoke" in result.output
+
+
+def test_register_cmd_shows_start_hint(clirunner, device_server, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: False)
+    device_server.answers.extend(
+        [_response(200, DEVICE), _pending(), _response(200, SESSION)]
+    )
+    result = clirunner.invoke(register_cmd.account_register_cmd, [])
+    assert result.exit_code == 0, result.output
+    assert (
+        "Choose Register on the page. You set your password after confirming "
+        "your email: open the email's link in this same browser."
+    ) in result.output
+
+
+@pytest.mark.parametrize(
+    "error, message",
+    [
+        ("expired_token", "The login code has expired."),
+        ("access_denied", "Access was not approved in the browser."),
+    ],
+)
+@pytest.mark.parametrize("command", [register_cmd.account_register_cmd, None])
+def test_device_login_ended_hint_is_register_only(
+    clirunner, device_server, monkeypatch, command, error, message
+):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    monkeypatch.delenv("CI", raising=False)
+    device_server.answers.extend([_response(200, DEVICE), _pending(error)])
+    command = command or login_cmd.account_login_cmd
+    result = clirunner.invoke(command, [])
+    hint = (
+        "If you finished registering in another browser or on another device, "
+        "run `pio account login`."
+    )
+    assert result.exit_code != 0
+    assert message in str(result.exception)
+    assert (hint in str(result.exception)) is (
+        command is register_cmd.account_register_cmd
+    )

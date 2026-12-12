@@ -15,16 +15,24 @@
 import click
 
 from platformio.account.browser import device_code_prompt, refuse_in_ci_for_token
-from platformio.account.client import AccountClient
+from platformio.account.client import AccountClient, AccountDeviceLoginEnded
 
 
 @click.command("register", short_help="Create new PlatformIO Account")
 def account_register_cmd():
     # The account is created on PlatformIO Account's login page
     refuse_in_ci_for_token("register")
-    AccountClient().login_with_device(
-        device_code_prompt(
-            "To create an account", hint="No account yet? Choose Register on the page."
+    try:
+        AccountClient().login_with_device(
+            device_code_prompt(
+                "To create an account",
+                hint="Choose Register on the page. You set your password after "
+                "confirming your email: open the email's link in this same browser.",
+            )
         )
-    )
+    except AccountDeviceLoginEnded as exc:
+        raise AccountDeviceLoginEnded(
+            "%s\nIf you finished registering in another browser or on another "
+            "device, run `pio account login`." % exc
+        ) from exc
     click.secho("Successfully logged in!", fg="green")
