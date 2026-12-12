@@ -158,18 +158,52 @@ def _page(url):
 
 @pytest.mark.parametrize(
     "args, page, message",
-    [
-        ([], "/v1/pages/update-profile", "Profile successfully updated!"),
-        (["--email"], "/v1/pages/update-email", "confirm the new address"),
-    ],
+    [([], "/v1/pages/update-profile", "Profile successfully updated!")],
 )
 def test_update_cmd_opens_the_page(clirunner, pages, args, page, message):
     result = clirunner.invoke(update_cmd.account_update_cmd, args)
     assert result.exit_code == 0, result.output
     assert [_page(url) for url in pages.opened] == [page]
     assert message in result.output
-    # the username or email may have changed on the page
+    # the username may have changed on the page
     assert pages.refreshed == [True]
+
+
+def test_update_email_cmd_does_not_wait(clirunner, pages, monkeypatch):
+    # the page doesn't redirect: the address changes with the emailed link
+    def _no_wait(*_, **__):
+        raise AssertionError("must not wait")
+
+    monkeypatch.setattr(account_pages.AccountAction, "wait", _no_wait)
+    # nobody listens: the browser doesn't come back
+    monkeypatch.setattr(browser.click, "launch", pages.opened.append)
+    closed = []
+    close = account_pages.AccountAction.close
+    monkeypatch.setattr(
+        account_pages.AccountAction,
+        "close",
+        lambda self: (closed.append(1), close(self)),
+    )
+    deleted = []
+    monkeypatch.setattr(
+        AccountClient, "delete_local_state", lambda _self, key: deleted.append(key)
+    )
+    result = clirunner.invoke(update_cmd.account_update_cmd, ["--email"])
+    assert result.exit_code == 0, result.output
+    assert [_page(url) for url in pages.opened] == ["/v1/pages/update-email"]
+    # the account service requires a loopback redirect_uri on this page
+    query = _query(pages.opened[0])
+    assert urlparse(query["redirect_uri"]).hostname == "127.0.0.1"
+    assert query["redirect_uri"].startswith("http://127.0.0.1:")
+    assert query["state"] and query["code_challenge"]
+    assert closed == [1]
+    assert (
+        "Save the new address on the page, then open the link sent to it: "
+        "the address changes when you open it." in result.output
+    )
+    assert "Waiting" not in result.output
+    assert deleted == ["summary"]
+    assert not pages.refreshed
 
 
 @pytest.mark.parametrize("option", ["--username", "--firstname", "--current-password"])
@@ -184,6 +218,7 @@ def test_password_cmd_opens_the_page(clirunner, pages):
     assert result.exit_code == 0, result.output
     assert [_page(url) for url in pages.opened] == ["/v1/pages/update-password"]
     assert "Password successfully changed!" in result.output
+    assert "Stopped waiting" not in result.output
 
 
 def test_password_cmd_cancelled(clirunner, pages):
@@ -202,7 +237,23 @@ def test_password_cmd_without_an_answer(clirunner, pages, monkeypatch):
     result = clirunner.invoke(password_cmd.account_password_cmd, [])
     assert result.exit_code == 0, result.output
     assert "successfully" not in result.output
+    assert (
+        "\nStopped waiting. If you finished on the page, the change is in effect."
+        in result.output
+    )
     assert pages.refreshed == [True]
+
+
+def test_update_cmd_without_an_answer(clirunner, pages, monkeypatch):
+    monkeypatch.setattr(browser.click, "launch", pages.opened.append)
+    monkeypatch.setattr(account_pages, "WAIT_SECONDS", 0)
+    result = clirunner.invoke(update_cmd.account_update_cmd, [])
+    assert result.exit_code == 0, result.output
+    assert "Profile successfully updated!" not in result.output
+    assert (
+        "\nStopped waiting. If you finished on the page, the change is in effect."
+        in result.output
+    )
 
 
 def test_forgot_cmd_opens_the_page(clirunner, pages):

@@ -96,8 +96,11 @@ class AccountAction:
         except KeyboardInterrupt:
             pass
         finally:
-            self._server.server_close()
+            self.close()
         return self.result
+
+    def close(self) -> None:
+        self._server.server_close()
 
     def _make_handler(self):
         action = self

@@ -14,7 +14,13 @@
 
 import click
 
-from platformio.account.browser import open_account_page, refuse_in_ci_for_token
+from platformio.account.browser import (
+    open_account_page,
+    refuse_in_ci_for_token,
+    show_page,
+)
+from platformio.account.client import AccountClient
+from platformio.account.pages import AccountAction
 
 
 @click.command("update", short_help="Update profile information")
@@ -24,11 +30,20 @@ from platformio.account.browser import open_account_page, refuse_in_ci_for_token
 def account_update_cmd(email):
     refuse_in_ci_for_token("update")
     if email:
-        if open_account_page("update-email", "To change your email address"):
-            click.secho(
-                "If asked, confirm the new address with the link sent to it.",
-                fg="green",
-            )
+        # With Verify Email on, the page doesn't redirect after Save: the
+        # address changes when the emailed link is opened, so don't wait.
+        # The page still needs a loopback redirect_uri to open.
+        action = AccountAction("update-email")
+        try:
+            show_page("To change your email address", action.url())
+        finally:
+            action.close()
+        click.echo("")
+        click.echo(
+            "Save the new address on the page, then open the link sent to it: "
+            "the address changes when you open it."
+        )
+        AccountClient().delete_local_state("summary")
         return
     if open_account_page(
         "update-profile", "To change your username, first or last name"

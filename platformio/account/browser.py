@@ -98,6 +98,12 @@ def open_account_page(action: str, intro: str) -> bool:
         )
     click.echo("Waiting until you're done on the page... (press Ctrl+C to stop)")
     done = pages.check_result(action.wait())
+    if not done:
+        # Ctrl+C or timeout: the cursor may be mid-line after ^C
+        click.echo("")
+        click.echo(
+            "Stopped waiting. If you finished on the page, the change is in effect."
+        )
     # the username or email may have changed there
     client = AccountClient()
     try:
