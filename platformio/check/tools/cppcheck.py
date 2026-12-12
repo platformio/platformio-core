@@ -70,6 +70,9 @@ class CppcheckCheckTool(CheckToolBase):
             name, value = field.split("=", 1)
             args[name] = value
 
+        if args["id"] == "internalError":
+            self._bad_input = True
+
         args["category"] = args["severity"]
         if args["severity"] == "error":
             args["severity"] = DefectItem.SEVERITY_HIGH
