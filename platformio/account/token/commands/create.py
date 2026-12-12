@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import json
 import time
 from typing import Optional, Tuple
 
@@ -47,12 +46,10 @@ MAX_EXPIRES_IN_DAYS = 365
     default=MAX_EXPIRES_IN_DAYS,
     show_default=True,
 )
-@click.option("--json-output", is_flag=True)
 def token_create_cmd(
     name: Optional[str],
     scopes: Tuple[str, ...],
     expires_in_days: int,
-    json_output: bool,
 ):
     # API tokens can't create tokens, so PLATFORMIO_AUTH_TOKEN is no way out
     refuse_in_ci(
@@ -60,7 +57,7 @@ def token_create_cmd(
         "Run it in a terminal."
     )
     if name is None:
-        name = click.prompt("Token name", err=json_output)
+        name = click.prompt("Token name")
     name = name.strip()
     if not name or len(name) > TOKEN_NAME_MAX_LENGTH:
         raise click.BadParameter(
@@ -77,25 +74,11 @@ def token_create_cmd(
             err=True,
         )
     auth_token = AccountClient().create_token(
-        device_code_prompt("To create an API token", err=json_output),
+        device_code_prompt("To create an API token"),
         name,
         scopes,
         expires_in_days,
     )
-    if json_output:
-        click.echo(
-            json.dumps(
-                {
-                    "auth_token": auth_token,
-                    "name": name,
-                    "scopes": scopes,
-                    "expires_at": time.strftime(
-                        "%Y-%m-%dT%H:%M:%SZ", time.gmtime(expires_at)
-                    ),
-                }
-            )
-        )
-        return
     click.secho("API token created:", fg="green")
     click.echo("")
     click.echo(auth_token)
