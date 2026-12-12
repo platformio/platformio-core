@@ -680,6 +680,7 @@ def test_device_login_ended_hint_is_register_only(
     clirunner, device_server, monkeypatch, command, error, message
 ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: False)
     device_server.answers.extend([_response(200, DEVICE), _pending(error)])
     command = command or login_cmd.account_login_cmd
     result = clirunner.invoke(command, [])
