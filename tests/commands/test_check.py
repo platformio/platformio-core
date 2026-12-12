@@ -17,7 +17,9 @@
 import json
 import os
 import sys
+from unittest.mock import Mock
 
+import click
 import pytest
 
 from platformio import fs
@@ -108,6 +110,40 @@ def test_check_json_output(clirunner, validate_cliresult, check_dir):
 
     assert isinstance(output, list)
     assert len(output[0].get("defects", [])) == EXPECTED_DEFECTS
+
+
+@pytest.mark.parametrize("flags", [[], ["--json-output"], ["--json-output", "-v"]])
+def test_check_routes_tool_output(
+    clirunner, validate_cliresult, monkeypatch, tmp_path, flags
+):
+    (tmp_path / "platformio.ini").write_text(DEFAULT_CONFIG, encoding="utf-8")
+
+    def check_tool(**_):
+        click.echo("Warning: Failed to extract toolchain defines!")
+        return False
+
+    def create_tool(*_):
+        click.echo("Installing Cppcheck...")
+        tool = Mock()
+        tool.check.side_effect = check_tool
+        tool.get_defects.return_value = []
+        return tool
+
+    monkeypatch.setattr("platformio.check.cli.CheckToolFactory.new", create_tool)
+    result = clirunner.invoke(cmd_check, ["-d", str(tmp_path), *flags])
+    validate_cliresult(result)
+
+    if "--json-output" in flags:
+        report = json.loads(result.stdout)
+        assert report[0]["tool"] == "cppcheck"
+        assert report[0]["succeeded"]
+        diagnostics = result.stderr
+    else:
+        assert "[PASSED]" in result.stdout
+        assert not result.stderr
+        diagnostics = result.stdout
+    assert "Installing Cppcheck..." in diagnostics
+    assert "Warning: Failed to extract toolchain defines!" in diagnostics
 
 
 @pytest.mark.registry
