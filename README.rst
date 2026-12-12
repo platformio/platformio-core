@@ -93,7 +93,7 @@ It is enabled by default. For more information see:
 License
 -------
 
-Copyright (c) 2014-present PlatformIO <contact@platformio.org>
+Copyright (c) 2014-present PlatformIO <contact@piolabs.com>
 
 The PlatformIO is licensed under the permissive Apache 2.0 license,
 so you can use it in both commercial and personal projects with confidence.
