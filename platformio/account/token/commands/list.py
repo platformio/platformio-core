@@ -15,6 +15,7 @@
 import json
 import time
 from datetime import datetime, timezone
+from typing import List
 
 import click
 from tabulate import tabulate
@@ -41,30 +42,42 @@ def _last_used(token: dict) -> str:
     return result
 
 
-@click.command("list", short_help="List API tokens")
-@click.option("--json-output", is_flag=True)
-def token_list_cmd(json_output: bool):
-    tokens = AccountClient().list_tokens()
+def print_tokens(
+    tokens: List[dict],
+    json_output: bool,
+    none_message: str,
+    with_creator: bool = False,
+) -> None:
+    """Prints the tokens of `GET /v1/tokens`. ``with_creator`` adds who created
+    each one, which an organization's `GET /v1/orgs/{orgname}/tokens` has"""
     if json_output:
-        return click.echo(json.dumps(tokens))
+        click.echo(json.dumps(tokens))
+        return
     if not tokens:
-        return click.echo("You have no API tokens")
+        click.echo(none_message)
+        return
     now = datetime.fromtimestamp(time.time(), timezone.utc)
-    rows = [
-        (
+    headers = ["ID", "Name", "Scopes", "Created", "Expires", "Last used"]
+    if with_creator:
+        headers.insert(4, "Created by")
+    rows = []
+    for token in tokens:
+        row = [
             token["id"],
             token.get("name") or "",
             ", ".join(token.get("scopes") or []),
             _parse_time(token["created_at"]).strftime("%Y-%m-%d"),
             _expires(token, now),
             _last_used(token),
-        )
-        for token in tokens
-    ]
-    return click.echo(
-        tabulate(
-            rows,
-            headers=("ID", "Name", "Scopes", "Created", "Expires", "Last used"),
-            tablefmt="plain",
-        )
-    )
+        ]
+        if with_creator:
+            # null once the creator's account is deleted
+            row.insert(4, token.get("created_by") or "(deleted account)")
+        rows.append(row)
+    click.echo(tabulate(rows, headers=headers, tablefmt="plain"))
+
+
+@click.command("list", short_help="List API tokens")
+@click.option("--json-output", is_flag=True)
+def token_list_cmd(json_output: bool):
+    print_tokens(AccountClient().list_tokens(), json_output, "You have no API tokens")

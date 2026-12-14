@@ -21,6 +21,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Added login in a web browser to [pio account login](https://docs.piolabs.com/reference/cli/pio-account/login): it shows a link and a code to approve in a browser, so passwords never go through the terminal, and single sign-on and two-factor authentication work
 - Moved `pio account register` to a web browser; `password`, `update` and `forgot` now open the matching PlatformIO Account pages, and `destroy` is confirmed in a web browser
 - Added [pio account token](https://docs.piolabs.com/reference/cli/pio-account/token) to create, list and revoke API tokens with scopes and an expiry of up to 365 days
+- Added [pio org token](https://docs.piolabs.com/reference/cli/pio-org/token) to create, list and revoke API tokens owned by an organization, for CI that publishes the organization's packages
 - Kept the session when a token refresh fails because of a server or network error, instead of logging out
 - Improved the message shown when the session has expired: it now says so and asks to run `pio account login`
 - Fixed repeated "Authorization session has been expired" errors on machines whose clock is off, such as boards and containers without RTC or NTP

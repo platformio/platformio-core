@@ -34,6 +34,7 @@ from platformio.account.commands import password as password_cmd
 from platformio.account.commands import register as register_cmd
 from platformio.account.commands import token as token_group
 from platformio.account.commands import update as update_cmd
+from platformio.account.org.commands import token as org_token
 from platformio.account.token.commands import create as token_create
 from platformio.account.token.commands import list as token_list
 from platformio.account.token.commands import revoke as token_revoke
@@ -617,6 +618,250 @@ def test_token_group_is_found_by_the_pio_command(clirunner):
     result = clirunner.invoke(pio_cli, ["--help"])
     assert result.exit_code == 0, result.output
     result = clirunner.invoke(pio_cli, ["account", "token", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "revoke" in result.output
+
+
+def test_token_list_without_last_used_client(clirunner, logged_in):
+    # accounts no longer sends "last_used_client"
+    logged_in.answers.append(
+        _response(
+            200,
+            [
+                {
+                    "id": "t1",
+                    "name": "ci",
+                    "scopes": ["registry:read"],
+                    "created_at": "2026-12-01T10:00:00Z",
+                    "expires_at": "2027-12-01T10:00:00Z",
+                    "last_used_at": "2026-12-02T08:00:00Z",
+                    "last_used_ip": "1.2.3.4",
+                }
+            ],
+        )
+    )
+    result = clirunner.invoke(token_list.token_list_cmd, [])
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[1].split()[-1] == "2026-12-02"
+    assert "Created by" not in result.output
+
+
+def _error(status_code, message):
+    return _response(
+        status_code, {"status": "error", "code": status_code, "message": message}
+    )
+
+
+def test_org_token_create_confirms_in_browser(clirunner, logged_in):
+    logged_in.answers.extend(
+        [_response(200, DEVICE), _pending(), _response(200, {"auth_token": "tok123"})]
+    )
+    result = clirunner.invoke(
+        org_token.org_token_create_cmd,
+        [
+            "acme",
+            "--name",
+            "ci",
+            "--scope",
+            "registry:publish",
+            "--scope",
+            "registry:read",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    # Keycloak's approval page doesn't say what is approved: the prompt must
+    assert (
+        "To create an API token for the organization acme, open this page"
+        in result.output
+    )
+    assert "\ntok123\n" in result.output
+    assert "Scopes: registry:read, registry:publish" in result.output
+    assert _sent_routes(logged_in) == [
+        ("POST", "/confirm"),
+        ("POST", "/orgs/acme/tokens"),
+        ("POST", "/orgs/acme/tokens"),
+    ]
+    assert logged_in.sent[2]["data"] == {
+        "device_code": "dc",
+        "name": "ci",
+        "scopes": "registry:read registry:publish",
+        "expires_in_days": 365,
+    }
+
+
+def test_org_token_create_has_no_account_orgs_scope(clirunner, logged_in):
+    result = clirunner.invoke(
+        org_token.org_token_create_cmd,
+        ["acme", "--name", "ci", "--scope", "account:orgs"],
+    )
+    assert result.exit_code == 2, result.output
+    assert not logged_in.sent
+    result = clirunner.invoke(org_token.org_token_create_cmd, ["--help"])
+    assert "account:orgs" not in result.output
+
+
+@pytest.mark.parametrize(
+    "answers, message",
+    [
+        (
+            [
+                _response(200, DEVICE),
+                _error(
+                    403,
+                    "You do not have permission to create API tokens of the "
+                    "organization 'acme'",
+                ),
+            ],
+            "You do not have permission to create API tokens of the "
+            "organization 'acme'",
+        ),
+        (
+            [
+                _response(200, DEVICE),
+                _error(
+                    400,
+                    "The organization 'acme' has 50 API tokens, the most there "
+                    "can be: revoke a token first",
+                ),
+            ],
+            "The organization 'acme' has 50 API tokens",
+        ),
+        (
+            # PLATFORMIO_AUTH_TOKEN holds an API token: accounts refuses the
+            # browser confirmation itself
+            [
+                _error(
+                    403,
+                    "An API token can't confirm a change. Unset "
+                    "PLATFORMIO_AUTH_TOKEN, sign in with `pio account login` and "
+                    "try again.",
+                )
+            ],
+            "An API token can't confirm a change.",
+        ),
+    ],
+)
+def test_org_token_create_stops_on_error(clirunner, logged_in, answers, message):
+    logged_in.answers.extend(answers)
+    result = clirunner.invoke(org_token.org_token_create_cmd, ["acme", "--name", "ci"])
+    assert result.exit_code != 0
+    assert str(result.exception).startswith(message)
+
+
+def test_org_token_create_refuses_in_ci(clirunner, device_server, monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    result = clirunner.invoke(org_token.org_token_create_cmd, ["acme", "--name", "ci"])
+    assert result.exit_code != 0
+    assert str(result.exception).startswith("`pio org token create` needs a web")
+    assert not device_server.sent
+
+
+def test_org_token_list_shows_who_created_each(clirunner, logged_in):
+    token = {
+        "name": "ci",
+        "scopes": ["registry:read"],
+        "created_at": "2026-12-01T10:00:00Z",
+        "expires_at": "2027-12-01T10:00:00Z",
+        "last_used_at": None,
+        "last_used_ip": None,
+    }
+    logged_in.answers.append(
+        _response(
+            200,
+            [
+                dict(token, id="t2", created_by="alice"),
+                dict(token, id="t1", created_by=None),
+            ],
+        )
+    )
+    result = clirunner.invoke(org_token.org_token_list_cmd, ["acme"])
+    assert result.exit_code == 0, result.output
+    assert _sent_routes(logged_in) == [("GET", "/orgs/acme/tokens")]
+    lines = result.output.splitlines()
+    assert lines[0].split() == [
+        "ID",
+        "Name",
+        "Scopes",
+        "Created",
+        "Created",
+        "by",
+        "Expires",
+        "Last",
+        "used",
+    ]
+    assert lines[1].split() == [
+        "t2",
+        "ci",
+        "registry:read",
+        "2026-12-01",
+        "alice",
+        "2027-12-01",
+        "never",
+    ]
+    assert "2026-12-01  (deleted account)  2027-12-01" in lines[2]
+
+
+def test_org_token_list_empty_json_and_not_owner(clirunner, logged_in):
+    logged_in.answers.extend(
+        [
+            _response(200, []),
+            _response(200, [{"id": "t1", "created_by": "alice"}]),
+            _error(
+                403,
+                "You do not have permission to list API tokens of the "
+                "organization 'acme'",
+            ),
+        ]
+    )
+    result = clirunner.invoke(org_token.org_token_list_cmd, ["acme"])
+    assert result.output.strip() == "The organization acme has no API tokens"
+    result = clirunner.invoke(org_token.org_token_list_cmd, ["acme", "--json-output"])
+    assert json.loads(result.output) == [{"id": "t1", "created_by": "alice"}]
+    result = clirunner.invoke(org_token.org_token_list_cmd, ["acme"])
+    assert result.exit_code != 0
+    assert str(result.exception) == (
+        "You do not have permission to list API tokens of the organization 'acme'"
+    )
+
+
+def test_org_token_revoke(clirunner, logged_in):
+    logged_in.answers.extend([_response(200, {}), _error(404, "API token not found")])
+    result = clirunner.invoke(org_token.org_token_revoke_cmd, ["acme", "t1"])
+    assert result.exit_code == 0, result.output
+    assert "API token t1 revoked." in result.output
+    result = clirunner.invoke(org_token.org_token_revoke_cmd, ["a/b", "t/1"])
+    assert str(result.exception) == "API token not found"
+    assert _sent_routes(logged_in) == [
+        ("DELETE", "/orgs/acme/tokens/t1"),
+        ("DELETE", "/orgs/a%2Fb/tokens/t%2F1"),
+    ]
+
+
+def test_org_token_revoke_all_names_the_org(clirunner, logged_in):
+    logged_in.answers.append(_response(200, {"revoked": 2}))
+    result = clirunner.invoke(
+        org_token.org_token_revoke_cmd, ["acme", "--all"], input="n\n"
+    )
+    assert result.exit_code != 0
+    assert "Revoke every API token of the organization acme?" in result.output
+    assert not logged_in.sent
+    result = clirunner.invoke(
+        org_token.org_token_revoke_cmd, ["acme", "--all"], input="y\n"
+    )
+    assert result.exit_code == 0, result.output
+    assert "2 API tokens revoked." in result.output
+    assert _sent_routes(logged_in) == [("DELETE", "/orgs/acme/tokens")]
+
+
+@pytest.mark.parametrize("args", [["acme"], ["acme", "t1", "--all"]])
+def test_org_token_revoke_needs_an_id_or_all(clirunner, logged_in, args):
+    result = clirunner.invoke(org_token.org_token_revoke_cmd, args)
+    assert result.exit_code == 2
+    assert not logged_in.sent
+
+
+def test_org_token_group_is_found_by_the_pio_command(clirunner):
+    result = clirunner.invoke(pio_cli, ["org", "token", "--help"])
     assert result.exit_code == 0, result.output
     assert "revoke" in result.output
 

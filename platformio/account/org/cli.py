@@ -19,6 +19,7 @@ from platformio.account.org.commands.create import org_create_cmd
 from platformio.account.org.commands.destroy import org_destroy_cmd
 from platformio.account.org.commands.list import org_list_cmd
 from platformio.account.org.commands.remove import org_remove_cmd
+from platformio.account.org.commands.token import org_token_cmd
 from platformio.account.org.commands.update import org_update_cmd
 
 
@@ -30,6 +31,7 @@ from platformio.account.org.commands.update import org_update_cmd
         org_destroy_cmd,
         org_list_cmd,
         org_remove_cmd,
+        org_token_cmd,
         org_update_cmd,
     ],
     short_help="Manage organizations",

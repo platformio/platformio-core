@@ -19,21 +19,30 @@ import click
 from platformio.account.client import AccountClient
 
 
+def revoke_tokens(
+    token_id: Optional[str], revoke_all: bool, orgname: Optional[str] = None
+) -> None:
+    """Revokes one token or, with ``revoke_all``, every token of the account or
+    of the organization ``orgname``"""
+    if bool(token_id) == revoke_all:
+        raise click.UsageError("Give a token <id> or --all, not both or neither.")
+    owner = "your account" if orgname is None else "the organization %s" % orgname
+    client = AccountClient()
+    if revoke_all:
+        click.confirm(
+            "Revoke every API token of %s? "
+            "Whatever uses one of them stops working." % owner,
+            abort=True,
+        )
+        result = client.revoke_tokens(orgname=orgname)
+        click.secho("%d API tokens revoked." % result["revoked"], fg="green")
+        return
+    client.revoke_token(token_id, orgname=orgname)
+    click.secho("API token %s revoked." % token_id, fg="green")
+
+
 @click.command("revoke", short_help="Revoke an API token")
 @click.argument("token_id", metavar="<id>", required=False)
 @click.option("--all", "revoke_all", is_flag=True, help="Revoke every API token")
 def token_revoke_cmd(token_id: Optional[str], revoke_all: bool):
-    if bool(token_id) == revoke_all:
-        raise click.UsageError("Give a token <id> or --all, not both or neither.")
-    client = AccountClient()
-    if revoke_all:
-        click.confirm(
-            "Revoke every API token of your account? "
-            "Whatever uses one of them stops working.",
-            abort=True,
-        )
-        result = client.revoke_tokens()
-        click.secho("%d API tokens revoked." % result["revoked"], fg="green")
-        return
-    client.revoke_token(token_id)
-    click.secho("API token %s revoked." % token_id, fg="green")
+    revoke_tokens(token_id, revoke_all)
