@@ -20,11 +20,11 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from platformio import __registry_mirror_hosts__
+from platformio import __registry_mirror_hosts__, app
 from platformio.account.client import AccountClient, AccountError
 from platformio.cache import ContentCache
 from platformio.exception import UserSideException
-from platformio.http import HTTPClient, HTTPClientError
+from platformio.http import CLIENT_ID_HEADER, HTTPClient, HTTPClientError
 
 # a signed mirror link is cached until it expires, less this margin
 SIGNED_LINK_MARGIN = 300
@@ -201,6 +201,12 @@ def fetch_registry_token() -> Optional[str]:
         return None
 
 
+def get_client_id_headers() -> Dict[str, str]:
+    if not app.get_setting("enable_telemetry"):
+        return {}
+    return {CLIENT_ID_HEADER: app.get_cid()}
+
+
 def send_with_registry_token(
     send: Callable[[Dict[str, str]], requests.Response],
 ) -> requests.Response:
@@ -210,22 +216,23 @@ def send_with_registry_token(
     (400: refused; 503 behind retries: the account service is down), the
     request is repeated once without it, as an anonymous download.
     """
+    base_headers = get_client_id_headers()
     token = fetch_registry_token()
     if not token:
-        return send({})
+        return send(dict(base_headers))
     try:
-        response = send({"Authorization": "Bearer %s" % token})
+        response = send({**base_headers, "Authorization": "Bearer %s" % token})
     except (requests.exceptions.RetryError, HTTPClientError) as exc:
         cause = (
             exc if isinstance(exc, requests.exceptions.RetryError) else exc.__cause__
         )
         if not isinstance(cause, requests.exceptions.RetryError):
             raise
-        return send({})
+        return send(dict(base_headers))
     if response.status_code not in (400, 503):
         return response
     response.close()
-    return send({})
+    return send(dict(base_headers))
 
 
 def humanize_retry_after(value: Optional[str]) -> Optional[str]:
