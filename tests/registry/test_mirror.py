@@ -108,6 +108,12 @@ def fake_cache(monkeypatch: pytest.MonkeyPatch) -> Type[_FakeContentCache]:
 
 
 @pytest.fixture(autouse=True)
+def no_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    # no client ID header, unless a test turns telemetry on
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "no")
+
+
+@pytest.fixture(autouse=True)
 def no_token(monkeypatch: pytest.MonkeyPatch) -> None:
     # logged out, unless a test gives a token
     monkeypatch.setattr(mirror, "fetch_registry_token", lambda: None)
@@ -576,3 +582,45 @@ def test_renew_asks_again_for_the_same_mirror_once(
 
 def test_renew_before_any_lookup() -> None:
     assert not RegistryFileMirrorIterator(DOWNLOAD_URL).renew()
+
+
+@pytest.mark.parametrize("token", [None, "tok"])
+@pytest.mark.usefixtures("fake_cache")
+def test_client_id_header_with_telemetry(
+    monkeypatch: pytest.MonkeyPatch, token: Optional[str]
+) -> None:
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "yes")
+    monkeypatch.setattr(mirror.app, "get_cid", lambda: "cid-1")
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: token)
+    http_client = _install_fake_http(monkeypatch, [_redirect("mirror-a")])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    expected = {"X-PIO-Client-ID": "cid-1"}
+    if token:
+        expected["Authorization"] = "Bearer tok"
+    assert http_client.requests[0][2]["headers"] == expected
+
+
+@pytest.mark.usefixtures("fake_cache")
+def test_client_id_header_stays_on_anonymous_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "yes")
+    monkeypatch.setattr(mirror.app, "get_cid", lambda: "cid-1")
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    http_client = _install_fake_http(
+        monkeypatch,
+        [_FakeResponse(400, {"Content-Type": "text/plain"}, "bad"), _redirect("a")],
+    )
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert [r[2]["headers"] for r in http_client.requests] == [
+        {"X-PIO-Client-ID": "cid-1", "Authorization": "Bearer tok"},
+        {"X-PIO-Client-ID": "cid-1"},
+    ]
+
+
+def test_no_client_id_header_without_telemetry() -> None:
+    assert not mirror.get_client_id_headers()

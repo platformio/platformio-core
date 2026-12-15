@@ -33,8 +33,9 @@ class FileDownloader:
     def __init__(self, url, dest_dir=None):
         self._http_session = HTTPSession()
         self._http_response = None
-        # make connection; the registry gets the account's token, and
-        # requests drops it when the registry redirects to a mirror's host
+        # make connection; the registry gets the account's token and the
+        # client ID, and the session drops both when the registry redirects
+        # to a mirror's host
         if is_registry_download_url(url):
             self._http_response = send_with_registry_token(
                 lambda headers: self._http_session.get(

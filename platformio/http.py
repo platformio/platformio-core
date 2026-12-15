@@ -48,6 +48,9 @@ class InternetConnectionError(UserSideException):
     )
 
 
+CLIENT_ID_HEADER = "X-PIO-Client-ID"
+
+
 class HTTPSession(requests.Session):
     def __init__(self, *args, **kwargs):
         self._x_base_url = kwargs.pop("x_base_url") if "x_base_url" in kwargs else None
@@ -57,6 +60,13 @@ class HTTPSession(requests.Session):
             self.verify = app.get_setting("enable_proxy_strict_ssl")
         except PlatformioException:
             self.verify = True
+
+    def rebuild_auth(self, prepared_request, response):
+        # like the Authorization header, the client ID stays with the host
+        # it was sent to when a redirect leads to another one
+        super().rebuild_auth(prepared_request, response)
+        if self.should_strip_auth(response.request.url, prepared_request.url):
+            prepared_request.headers.pop(CLIENT_ID_HEADER, None)
 
     def request(  # pylint: disable=signature-differs,arguments-differ
         self, method, url, *args, **kwargs

@@ -120,7 +120,13 @@ def test_failed_download_without_progressbar_is_not_cached(
 class _RecordingHandler(BaseHTTPRequestHandler):
     # the registry ("/download/...") redirects to the mirror on another host
     def do_GET(self):  # pylint: disable=invalid-name
-        self.server.seen.append((self.path, self.headers.get("Authorization")))
+        self.server.seen.append(
+            (
+                self.path,
+                self.headers.get("Authorization"),
+                self.headers.get("X-PIO-Client-ID"),
+            )
+        )
         if self.path.startswith("/download/"):
             self.send_response(302)
             self.send_header("Location", self.server.mirror_url)
@@ -149,20 +155,24 @@ def registry_and_mirror(monkeypatch):
         download, "is_registry_download_url", lambda url: url.startswith(registry)
     )
     monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "yes")
+    monkeypatch.setattr(mirror.app, "get_cid", lambda: "cid-1")
     yield registry, httpd.seen
     httpd.shutdown()
     httpd.server_close()
 
 
-def test_token_goes_to_registry_but_not_to_mirror(registry_and_mirror, tmp_path):
+def test_token_and_client_id_go_to_registry_but_not_to_mirror(
+    registry_and_mirror, tmp_path
+):
     registry, seen = registry_and_mirror
     fd = FileDownloader(registry + "/download/o/tool/t/1.0.0/t.tar.gz")
     fd.set_destination(str(tmp_path / "t.tar.gz"))
     fd.start(silent=True)
 
     assert seen == [
-        ("/download/o/tool/t/1.0.0/t.tar.gz", "Bearer tok"),
-        ("/t.tar.gz", None),
+        ("/download/o/tool/t/1.0.0/t.tar.gz", "Bearer tok", "cid-1"),
+        ("/t.tar.gz", None, None),
     ]
 
 
@@ -171,7 +181,7 @@ def test_no_token_to_other_hosts(registry_and_mirror, tmp_path):
     fd = FileDownloader(registry.replace("127.0.0.1", "localhost") + "/t.tar.gz")
     fd.set_destination(str(tmp_path / "t.tar.gz"))
     fd.start(silent=True)
-    assert seen == [("/t.tar.gz", None)]
+    assert seen == [("/t.tar.gz", None, None)]
 
 
 def test_status_error_carries_status_code(registry_and_mirror):
