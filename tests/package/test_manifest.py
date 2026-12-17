@@ -202,6 +202,19 @@ def test_module_json_parser():
     )
 
 
+def test_library_properties_version_range():
+    data = parser.LibraryPropertiesManifestParser(
+        "name=TestPackage\ndepends=NimBLE-Arduino (>=2.1.0 && <3.0.0)\n"
+    ).as_dict()
+    assert data["dependencies"] == [
+        {
+            "name": "NimBLE-Arduino",
+            "version": ">=2.1.0,<3.0.0",
+            "frameworks": ["arduino"],
+        }
+    ]
+
+
 def test_library_properties_parser():
     # Base
     contents = """

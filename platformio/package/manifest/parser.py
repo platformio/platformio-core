@@ -640,7 +640,9 @@ class LibraryPropertiesManifestParser(BaseManifestParser):
                 result.append(
                     dict(
                         name=name.strip(),
-                        version=version[:-1].strip(),
+                        version=",".join(
+                            part.strip() for part in version[:-1].split("&&")
+                        ),
                         frameworks=["arduino"],
                     )
                 )
