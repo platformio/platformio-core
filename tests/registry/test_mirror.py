@@ -31,6 +31,7 @@ from platformio.exception import UserSideException
 from platformio.http import HTTPClientError
 from platformio.registry import mirror
 from platformio.registry.mirror import (
+    RegistryDownloadLimitError,
     RegistryFileMirrorIterator,
     fetch_registry_token,
     humanize_retry_after,
@@ -415,6 +416,22 @@ def test_download_limit_after_bypass_raises(monkeypatch: pytest.MonkeyPatch) -> 
         next(iterator)
 
     assert str(excinfo.value) == "Limit.\nTry again in ~30 seconds."
+
+
+@pytest.mark.usefixtures("fake_cache")
+def test_download_limit_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    # with a token, a 429 is not repeated anonymously and not retried
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    message = "Limit. https://docs.piolabs.com/get-started/platformio-account"
+    http_client = _install_fake_http(
+        monkeypatch, [_FakeResponse(429, {}, json.dumps({"message": message}))]
+    )
+
+    with pytest.raises(RegistryDownloadLimitError) as excinfo:
+        next(RegistryFileMirrorIterator("https://dl.example.com/packages/tool.tar.gz"))
+
+    assert str(excinfo.value) == message
+    assert len(http_client.requests) == 1
 
 
 DOWNLOAD_URL = "https://dl.registry.platformio.org/download/o/tool/t/1.0.0/t.tar.gz"

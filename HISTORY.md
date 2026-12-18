@@ -30,7 +30,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 - Sped up package installation, especially for projects with many dependencies
 - Reused a downloaded package from the local cache based on its checksum, avoiding repeated downloads of the same package
-- Showed the PlatformIO Registry's own message, including when to retry, when it refuses a package download
+- Showed the PlatformIO Registry's message when it refuses a package download, and stopped the installation at a download limit
 - Fixed package installation hanging indefinitely when the network connection stalled during a download
 - Fixed a traceback on a network failure during a package download, and a failed download that stayed in the local cache and broke later installations
 

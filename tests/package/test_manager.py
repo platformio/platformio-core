@@ -35,6 +35,7 @@ from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
 from platformio.package.meta import PackageSpec
 from platformio.package.pack import PackagePacker
+from platformio.registry.mirror import RegistryDownloadLimitError
 
 
 def test_download(isolated_pio_core):
@@ -149,6 +150,20 @@ def test_registry_install_other_error_moves_to_next_mirror(
 
     assert _registry_install(monkeypatch, install_from_uri) == "installed"
     assert urls == ["https://mirror-a/t.tar.gz", "https://mirror-b/t.tar.gz"]
+    assert _FakeMirrors.instances[0].renewals == 0
+
+
+def test_registry_install_download_limit_stops(isolated_pio_core, monkeypatch):
+    urls = []
+
+    def install_from_uri(url, _spec, _checksum):
+        urls.append(url)
+        raise RegistryDownloadLimitError("Limit.")
+
+    with pytest.raises(RegistryDownloadLimitError, match="^Limit.$"):
+        _registry_install(monkeypatch, install_from_uri)
+    # no other mirror, no new link
+    assert urls == ["https://mirror-a/t.tar.gz"]
     assert _FakeMirrors.instances[0].renewals == 0
 
 
