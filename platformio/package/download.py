@@ -16,6 +16,7 @@ import io
 from email.utils import parsedate
 from os.path import getsize, join
 from time import mktime
+from urllib.parse import urlparse
 
 import click
 
@@ -25,6 +26,7 @@ from platformio.http import HTTPSession
 from platformio.package.exception import PackageDownloadStatusError, PackageException
 from platformio.registry.mirror import (
     is_registry_download_url,
+    registry_refusal,
     send_with_registry_token,
 )
 
@@ -44,9 +46,18 @@ class FileDownloader:
         else:
             self._http_response = self._http_session.get(url, stream=True)
         if self._http_response.status_code not in (200, 203):
-            self._http_response.close()
-            self._http_session.close()
-            raise PackageDownloadStatusError(self._http_response.status_code, url)
+            try:
+                # a limit refusal carries the registry's own message; a 403 stays
+                # a status error: an expired signed link is renewed on it
+                if (
+                    is_registry_download_url(url)
+                    and self._http_response.status_code != 403
+                ):
+                    raise registry_refusal(self._http_response, urlparse(url).netloc)
+                raise PackageDownloadStatusError(self._http_response.status_code, url)
+            finally:
+                self._http_response.close()
+                self._http_session.close()
 
         disposition = self._http_response.headers.get("content-disposition")
         if disposition and "filename=" in disposition:

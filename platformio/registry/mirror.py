@@ -31,6 +31,10 @@ SIGNED_LINK_MARGIN = 300
 UNSIGNED_LINK_CACHE_VALID = "1h"
 
 
+class RegistryDownloadLimitError(UserSideException):
+    """The registry refused a download for a limit (429): the command stops."""
+
+
 class RegistryFileMirrorIterator:
     HTTP_CLIENT_INSTANCES = {}
 
@@ -108,7 +112,7 @@ class RegistryFileMirrorIterator:
                     # after a bypass, 404 means every mirror has been tried
                     if response.status_code == 404 and self._visited_mirrors:
                         raise StopIteration
-                    raise UserSideException(self._error_message(response))
+                    raise registry_refusal(response, self._url_parts.netloc)
             finally:
                 response.close()
             stop_conditions = [
@@ -139,26 +143,6 @@ class RegistryFileMirrorIterator:
                 response.headers.get("X-PIO-Content-SHA256"),
             )
 
-    def _error_message(self, response) -> str:
-        try:
-            message = response.json()["message"]
-        except (KeyError, TypeError, ValueError):
-            message = None
-        if not message and response.status_code == 429:
-            message = (
-                "Download limit exceeded. Try again later. "
-                "If this persists, contact contact@piolabs.com"
-            )
-        elif not message:
-            message = "Got the unexpected status code %d from %s" % (
-                response.status_code,
-                self._url_parts.netloc,
-            )
-        wait = humanize_retry_after(response.headers.get("Retry-After"))
-        if wait:
-            message = "%s\nTry again in ~%s." % (message, wait)
-        return message
-
     def get_http_client(self):
         if self._mirror not in RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES:
             endpoints = [self._mirror]
@@ -170,6 +154,30 @@ class RegistryFileMirrorIterator:
                 endpoints
             )
         return RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES[self._mirror]
+
+
+def registry_refusal(response: requests.Response, host: str) -> UserSideException:
+    """The error for a download the registry refused, with its own message."""
+    try:
+        message = response.json()["message"]
+    except (KeyError, TypeError, ValueError):
+        message = None
+    if not message and response.status_code == 429:
+        message = (
+            "Download limit exceeded. Try again later. "
+            "If this persists, contact contact@piolabs.com"
+        )
+    elif not message:
+        message = "Got the unexpected status code %d from %s" % (
+            response.status_code,
+            host,
+        )
+    wait = humanize_retry_after(response.headers.get("Retry-After"))
+    if wait:
+        message = "%s\nTry again in ~%s." % (message, wait)
+    if response.status_code == 429:
+        return RegistryDownloadLimitError(message)
+    return UserSideException(message)
 
 
 def link_cache_valid(location: str) -> Optional[str]:

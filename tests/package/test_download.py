@@ -14,6 +14,7 @@
 
 # pylint: disable=redefined-outer-name
 
+import json
 import logging
 import socket
 import threading
@@ -24,12 +25,14 @@ import pytest
 import requests
 
 from platformio import http
+from platformio.__main__ import main as pio_main
 from platformio.package import download
 from platformio.package.download import FileDownloader
 from platformio.package.exception import PackageDownloadStatusError, PackageException
 from platformio.package.manager import _download
 from platformio.package.manager.tool import ToolPackageManager
 from platformio.registry import mirror
+from platformio.registry.mirror import RegistryDownloadLimitError
 
 
 class _StallingHandler(BaseHTTPRequestHandler):
@@ -117,6 +120,12 @@ def test_failed_download_without_progressbar_is_not_cached(
     assert not list((tmp_path / "downloads").iterdir())
 
 
+LIMIT_MESSAGE = (
+    "Download limit reached. See "
+    "https://docs.piolabs.com/get-started/platformio-account"
+)
+
+
 class _RecordingHandler(BaseHTTPRequestHandler):
     # the registry ("/download/...") redirects to the mirror on another host
     def do_GET(self):  # pylint: disable=invalid-name
@@ -131,6 +140,13 @@ class _RecordingHandler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", self.server.mirror_url)
             self.end_headers()
+            return
+        if self.path.startswith("/limited"):
+            body = json.dumps({"message": LIMIT_MESSAGE}).encode()
+            self.send_response(429)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         status = 403 if self.path.startswith("/expired") else 200
         self.send_response(status)
@@ -190,6 +206,31 @@ def test_status_error_carries_status_code(registry_and_mirror):
         FileDownloader(registry + "/expired/t.tar.gz")
     assert excinfo.value.status_code == 403
     assert str(excinfo.value).startswith("Got the unrecognized status code '403'")
+
+
+def test_registry_download_limit_shows_registry_message(registry_and_mirror):
+    registry, seen = registry_and_mirror
+    with pytest.raises(RegistryDownloadLimitError) as excinfo:
+        FileDownloader(registry + "/limited/t.tar.gz")
+    assert str(excinfo.value) == LIMIT_MESSAGE
+    # one request: no retry, no anonymous repeat
+    assert len(seen) == 1
+
+
+@pytest.mark.usefixtures("func_isolated_pio_core")
+def test_registry_download_limit_stops_pkg_install(
+    registry_and_mirror, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "no")
+    registry, seen = registry_and_mirror
+    argv = ["pio", "pkg", "install", "--global"]
+    for path in ("/limited/t.tar.gz", "/t.tar.gz"):
+        argv += ["-l", registry + path]
+    assert pio_main(argv) != 0
+    assert LIMIT_MESSAGE in capsys.readouterr().err
+    # the second package is not tried
+    assert [item[0] for item in seen] == ["/limited/t.tar.gz"]
 
 
 @pytest.mark.usefixtures("func_isolated_pio_core")

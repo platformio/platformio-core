@@ -25,7 +25,10 @@ from platformio.package.exception import (
 from platformio.package.meta import PackageSpec, PackageType
 from platformio.package.version import cast_version_to_semver
 from platformio.registry.client import RegistryClient
-from platformio.registry.mirror import RegistryFileMirrorIterator
+from platformio.registry.mirror import (
+    RegistryDownloadLimitError,
+    RegistryFileMirrorIterator,
+)
 
 
 class PackageManagerRegistryMixin:
@@ -61,10 +64,15 @@ class PackageManagerRegistryMixin:
         if checksum and self.is_downloaded(checksum):
             return self.install_from_uri(pkgfile["download_url"], pkg_spec, checksum)
 
+        return self._install_from_mirrors(pkgfile, pkg_spec, checksum)
+
+    def _install_from_mirrors(self, pkgfile, pkg_spec, checksum):
         mirrors = RegistryFileMirrorIterator(pkgfile["download_url"])
         for url, mirror_checksum in mirrors:
             try:
                 return self.install_from_uri(url, pkg_spec, mirror_checksum or checksum)
+            except RegistryDownloadLimitError:
+                raise  # D24: banned for now, no other mirror
             except Exception as exc:  # pylint: disable=broad-except
                 self.log.warning(
                     click.style("Warning! Package Mirror: %s" % exc, fg="yellow")
