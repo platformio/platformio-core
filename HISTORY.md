@@ -15,6 +15,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - `pio account` commands no longer accept or ask for a password. Removed the `-u/--username` and `-p/--password` options of `login`, the options of `register`, `password` and `forgot`, the profile options of `update` (`--email` stays), and `pio account token --password/--regenerate`. In CI and scripts, sign in with [PLATFORMIO_AUTH_TOKEN](https://docs.piolabs.com/reference/environment-variables#envvar-PLATFORMIO_AUTH_TOKEN) and a token from [pio account token create](https://docs.piolabs.com/reference/cli/pio-account/token/create)
 - API tokens created before 6.3.0 stop working on 2027-12-31; create a new one with [pio account token create](https://docs.piolabs.com/reference/cli/pio-account/token/create)
 - Removed the undocumented `--only-dependencies` option of [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade)
+- [pio home](https://docs.piolabs.com/reference/cli/pio-home) now serves PlatformIO Home at a random session URL on each start, so a bookmarked `http://127.0.0.1:8008/` no longer opens it; open the URL it prints, or choose the session ID with [--session-id](https://docs.piolabs.com/reference/cli/pio-home#cmdoption-pio-home-session-id)
 
 #### PlatformIO Account
 
@@ -37,6 +38,10 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 #### Build System
 
 - Fixed undefine flags with a space (e.g., `-U MACRO`) in `build_flags` being passed to the compiler as a bare `-U` ([issue #5237](https://github.com/platformio/platformio-core/issues/5237))
+
+#### PlatformIO Home
+
+- Fixed a vulnerability that let other users of the same computer, and web pages open in your browser, read and change your files and run programs through a running PlatformIO Home server. The server now refuses requests from other websites and accepts the session ID in the [PLATFORMIO_HOME_SESSION_ID](https://docs.piolabs.com/reference/environment-variables#envvar-PLATFORMIO_HOME_SESSION_ID) environment variable, which other users cannot read, unlike the command line
 
 #### IDE Integration
 

@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import mimetypes
+import os
+import secrets
 import socket
 
 import click
@@ -44,12 +46,18 @@ from platformio.package.manager.core import get_core_package_dir
 )
 @click.option(
     "--session-id",
+    envvar="PLATFORMIO_HOME_SESSION_ID",
     help=(
         "A unique session identifier to keep PIO Home isolated from other instances "
-        "and protect from 3rd party access"
+        "and protect from 3rd party access. Default is a random one. Set it with "
+        "the PLATFORMIO_HOME_SESSION_ID environment variable to keep it out of "
+        "the process list, which other users of this machine can read"
     ),
 )
 def cli(port, host, no_open, shutdown_timeout, session_id):
+    # the session id is a secret: keep it out of the processes PIO Home starts
+    os.environ.pop("PLATFORMIO_HOME_SESSION_ID", None)
+
     # hook for `platformio-node-helpers`
     if host == "__do_not_start__":
         # download all dependent packages
@@ -61,11 +69,16 @@ def cli(port, host, no_open, shutdown_timeout, session_id):
     mimetypes.add_type("text/css", ".css")
     mimetypes.add_type("application/javascript", ".js")
 
-    home_url = "http://%s:%d%s" % (
-        host,
-        port,
-        ("/session/%s/" % session_id) if session_id else "/",
-    )
+    if is_port_used(host, port):
+        click.secho(
+            "PlatformIO Home server is already started in another process.", fg="yellow"
+        )
+        # only the caller who passed the session id knows that server's URL
+        if session_id and not no_open:
+            click.launch(get_home_url(host, port, session_id))
+        return
+
+    home_url = get_home_url(host, port, session_id or secrets.token_hex(16))
     click.echo(
         "\n".join(
             [
@@ -81,14 +94,6 @@ def cli(port, host, no_open, shutdown_timeout, session_id):
     click.echo("")
     click.echo("Open PlatformIO Home in your browser by this URL => %s" % home_url)
 
-    if is_port_used(host, port):
-        click.secho(
-            "PlatformIO Home server is already started in another process.", fg="yellow"
-        )
-        if not no_open:
-            click.launch(home_url)
-        return
-
     run_server(
         host=host,
         port=port,
@@ -96,6 +101,10 @@ def cli(port, host, no_open, shutdown_timeout, session_id):
         shutdown_timeout=shutdown_timeout,
         home_url=home_url,
     )
+
+
+def get_home_url(host, port, session_id):
+    return "http://%s:%d/session/%s/" % (host, port, session_id)
 
 
 def is_port_used(host, port):
