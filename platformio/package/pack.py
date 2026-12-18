@@ -14,6 +14,7 @@
 
 import json
 import os
+import posixpath
 import re
 import shutil
 import tarfile
@@ -219,6 +220,11 @@ class PackagePacker:
             ) as fp:
                 manifest_updated = manifest.copy()
                 del manifest_updated["export"]["include"]
+                examples = self.rebase_examples(
+                    manifest_updated.pop("examples", None) or [], include[0]
+                )
+                if examples:
+                    manifest_updated["examples"] = examples
                 json.dump(manifest_updated, fp, indent=2, ensure_ascii=False)
             include = None
 
@@ -227,6 +233,19 @@ class PackagePacker:
             for f in fs.match_src_files(src, src_filters, followlinks=False):
                 tar.add(os.path.join(src, f), f)
         return dst
+
+    @staticmethod
+    def rebase_examples(examples, root):
+        """Keep the examples inside the new archive root, with their base
+        relative to it; the rest are not in the archive."""
+        root = posixpath.normpath(root.replace("\\", "/"))
+        result = []
+        for example in examples:
+            base = posixpath.normpath(example["base"].replace("\\", "/"))
+            if base != root and not base.startswith(root + "/"):
+                continue
+            result.append(dict(example, base=posixpath.relpath(base, root)))
+        return result
 
     def compute_src_filters(self, src, include, exclude):
         exclude_extra = self.EXCLUDE_EXTRA[:]
