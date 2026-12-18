@@ -15,16 +15,18 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 import click
 import uvicorn
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
-from starlette.status import HTTP_403_FORBIDDEN
+from starlette.status import HTTP_403_FORBIDDEN, WS_1008_POLICY_VIOLATION
+from starlette.websockets import WebSocketClose
 
 from platformio.exception import PlatformioException
 from platformio.home.rpc.handlers.account import AccountRPC
@@ -40,15 +42,60 @@ from platformio.home.rpc.server import WebSocketJSONRPCServerFactory
 from platformio.package.manager.core import get_core_package_dir
 from platformio.proc import force_exit
 
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
-class ShutdownMiddleware:
-    def __init__(self, app):
+
+class RequestGuardMiddleware:
+    """Refuse requests that a web page of another site sends through the browser.
+
+    The browser lets any page open a WebSocket to PIO Home or send it a request.
+    The RPC reads and writes files and runs programs, so only PIO Home's own page
+    may use it, and only PIO Home's own page or a non-browser client, such as
+    the IDE, may shut the server down.
+    """
+
+    def __init__(self, app, host):
         self.app = app
+        # a server bound to loopback answers only to loopback names,
+        # which keeps out a DNS rebinding of another site's name to 127.0.0.1
+        self.loopback_only = host in LOOPBACK_HOSTS
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and b"__shutdown__" in scope.get("query_string", ""):
+        if scope["type"] not in ("http", "websocket"):
+            return await self.app(scope, receive, send)
+        if not self.is_allowed(scope):
+            if scope["type"] == "websocket":
+                return await WebSocketClose(code=WS_1008_POLICY_VIOLATION)(
+                    scope, receive, send
+                )
+            return await PlainTextResponse("Forbidden", status_code=HTTP_403_FORBIDDEN)(
+                scope, receive, send
+            )
+        if scope["type"] == "http" and b"__shutdown__" in scope.get(
+            "query_string", b""
+        ):
             await shutdown_server()
-        await self.app(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+    def is_allowed(self, scope):
+        headers = Headers(scope=scope)
+        host = headers.get("host", "").lower()
+        if self.loopback_only and urlsplit("//" + host).hostname not in LOOPBACK_HOSTS:
+            return False
+        if scope["type"] == "http" and not self.is_shutdown_request(scope):
+            return True
+        # a browser always sends Origin with a WebSocket, and current browsers
+        # send Sec-Fetch-Site with any request; the IDE's client sends neither
+        origin = headers.get("origin")
+        if origin is not None and urlsplit(origin).netloc.lower() != host:
+            return False
+        return headers.get("sec-fetch-site", "none") in ("none", "same-origin")
+
+    @staticmethod
+    def is_shutdown_request(scope):
+        return b"__shutdown__" in scope.get("query_string", b"") or scope.get(
+            "path", ""
+        ).endswith("/__shutdown__")
 
 
 async def shutdown_server(_=None):
@@ -96,7 +143,7 @@ def run_server(host, port, no_open, shutdown_timeout, home_url):
 
     uvicorn.run(
         Starlette(
-            middleware=[Middleware(ShutdownMiddleware)],
+            middleware=[Middleware(RequestGuardMiddleware, host=host)],
             routes=routes,
             lifespan=app_lifespan,
         ),
