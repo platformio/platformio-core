@@ -429,9 +429,11 @@ class PackageSpec:  # pylint: disable=too-many-instance-attributes
             return parts.path.split("/")[2]
 
         name = os.path.basename(uri)
-        if "." in name:
-            return name.split(".", 1)[0].strip()
-        return name
+        for ext in (".git", ".zip", ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tar"):
+            if name.lower().endswith(ext):
+                name = name[: -len(ext)]
+                break
+        return name.strip()
 
 
 class PackageMetadata:
