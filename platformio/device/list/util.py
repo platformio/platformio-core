@@ -55,16 +55,17 @@ def list_logical_devices():
     items = []
     if IS_WINDOWS:
         try:
-            result = proc.exec_command(
-                ["wmic", "logicaldisk", "get", "name,VolumeName"]
-            ).get("out", "")
-            devicenamere = re.compile(r"^([A-Z]{1}\:)\s*(\S+)?")
-            for line in result.split("\n"):
-                match = devicenamere.match(line.strip())
-                if not match:
-                    continue
-                items.append({"path": match.group(1) + "\\", "name": match.group(2)})
-            return items
+            wmic = proc.exec_command(["wmic", "logicaldisk", "get", "name,VolumeName"])
+            if wmic.get("returncode") == 0:
+                devicenamere = re.compile(r"^([A-Z]{1}\:)\s*(\S+)?")
+                for line in (wmic.get("out") or "").split("\n"):
+                    match = devicenamere.match(line.strip())
+                    if not match:
+                        continue
+                    items.append(
+                        {"path": match.group(1) + "\\", "name": match.group(2)}
+                    )
+                return items
         except WindowsError:  # pylint: disable=undefined-variable
             pass
         # try "fsutil"
