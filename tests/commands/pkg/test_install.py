@@ -21,11 +21,14 @@ import semantic_version
 
 from platformio import fs
 from platformio.dependencies import get_core_dependencies
-from platformio.package.commands.install import package_install_cmd
+from platformio.package.commands.install import (
+    _install_project_private_library_deps,
+    package_install_cmd,
+)
 from platformio.package.manager.library import LibraryPackageManager
 from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
-from platformio.package.meta import PackageSpec
+from platformio.package.meta import PackageCompatibility, PackageItem, PackageSpec
 from platformio.project.config import ProjectConfig
 
 pytestmark = pytest.mark.registry
@@ -293,6 +296,55 @@ platform = native
                 % get_pkg_latest_version("milesburton/DallasTemperature")
             ),
         ]
+
+
+def test_private_lib_deps_skip_incompatible_platforms(tmp_path, monkeypatch):
+    # issue #5073: dependencies restricted to other platforms must not be installed,
+    # including the dependencies of the libraries pulled in by a private library
+    lib_dir = tmp_path / "lib"
+    (lib_dir / "private").mkdir(parents=True)
+    (lib_dir / "private" / "library.json").write_text("""
+{
+    "name": "private",
+    "version": "1.0.0",
+    "dependencies": [
+        {"owner": "miq19", "name": "eModbus", "version": "1.7.2"},
+        {"owner": "plerup", "name": "EspSoftwareSerial", "version": "*",
+         "platforms": ["espressif8266"]}
+    ]
+}
+""")
+    private_lm = LibraryPackageManager(str(lib_dir))
+    env_lm = LibraryPackageManager(
+        str(tmp_path / "libdeps"),
+        compatibility=PackageCompatibility(platforms=["espressif32"]),
+    )
+    installed = []
+
+    def fake_install(spec, **_):
+        installed.append(spec.name)
+        if spec.name != "eModbus":
+            return None
+        pkg_dir = tmp_path / "libdeps" / "eModbus"
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "library.json").write_text("""
+{
+    "name": "eModbus",
+    "version": "1.7.2",
+    "dependencies": [
+        {"owner": "me-no-dev", "name": "AsyncTCP", "version": "*",
+         "platforms": ["espressif32"]},
+        {"owner": "me-no-dev", "name": "ESPAsyncTCP", "version": "*",
+         "platforms": ["espressif8266"]}
+    ]
+}
+""")
+        return PackageItem(str(pkg_dir))
+
+    monkeypatch.setattr(env_lm, "install", fake_install)
+    for pkg in private_lm.get_installed():
+        _install_project_private_library_deps(pkg, private_lm, env_lm, {})
+    assert installed == ["eModbus", "AsyncTCP"]
 
 
 @pytest.mark.integration
