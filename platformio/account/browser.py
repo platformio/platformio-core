@@ -67,7 +67,16 @@ def device_code_prompt(
         click.echo("Then log in if asked and approve.")
         if hint:
             click.echo(hint)
-        if can_open_browser():
+        # Ask first: a browser opened at once would cover the code the page
+        # asks for. Without a terminal to answer, open nothing rather than
+        # wait for a key that never comes.
+        if can_open_browser() and stdin_is_terminal():
+            click.prompt(
+                "Press Enter to open the page in your browser (or Ctrl+C to cancel)...",
+                default="",
+                show_default=False,
+                prompt_suffix="",
+            )
             click.launch(url)
         click.echo("Waiting for the approval... (press Ctrl+C to cancel)")
 
@@ -110,6 +119,10 @@ def open_account_page(action: str, intro: str) -> bool:
         # not logged in, or offline: at least don't show the old one
         client.delete_local_state("summary")
     return done
+
+
+def stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
 
 
 def can_open_browser() -> bool:

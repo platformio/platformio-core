@@ -245,12 +245,33 @@ def test_login_cmd_has_no_password_options(clirunner, login_calls, option):
     assert not login_calls
 
 
-def test_device_code_prompt(clirunner, monkeypatch):
+PRESS_ENTER = "Press Enter to open the page in your browser (or Ctrl+C to cancel)..."
+WAITING = "Waiting for the approval... (press Ctrl+C to cancel)"
+
+
+def _show_device_code(clirunner, monkeypatch, browser_ok, terminal, read_line=None):
+    # pylint: disable=too-many-arguments,too-many-positional-arguments
     opened = []
-    monkeypatch.setattr(browser, "can_open_browser", lambda: True)
+    monkeypatch.setattr(browser, "can_open_browser", lambda: browser_ok)
+    monkeypatch.setattr(browser, "stdin_is_terminal", lambda: terminal)
     monkeypatch.setattr(browser.click, "launch", opened.append)
     show = browser.device_code_prompt("To log in", hint="No account yet?")
-    result = clirunner.invoke(browser.click.command()(lambda: show(DEVICE)))
+
+    def _cmd():
+        if read_line:
+            # CliRunner sets its own reader when the command starts
+            monkeypatch.setattr(browser.click.termui, "visible_prompt_func", read_line)
+        show(DEVICE)
+
+    result = clirunner.invoke(browser.click.command()(_cmd), input="\n")
+    return result, opened
+
+
+def test_device_code_prompt(clirunner, monkeypatch):
+    result, opened = _show_device_code(
+        clirunner, monkeypatch, browser_ok=True, terminal=True
+    )
+    assert result.exit_code == 0, result.output
     # The page without the code: the user types the code from this terminal,
     # so a link from someone else can't be approved (RFC 8628, 5.4)
     assert result.output.startswith(
@@ -260,7 +281,37 @@ def test_device_code_prompt(clirunner, monkeypatch):
     assert "user_code=" not in result.output
     assert "Then log in if asked and approve." in result.output
     assert "No account yet?" in result.output
+    # The browser opens only after Enter, so it doesn't cover the code first
+    assert result.output.index(PRESS_ENTER) < result.output.index(WAITING)
     assert opened == [DEVICE["verification_uri"]]
+
+
+@pytest.mark.parametrize(
+    "browser_ok, terminal", [(True, False), (False, True), (False, False)]
+)
+def test_device_code_prompt_without_browser_or_terminal(
+    clirunner, monkeypatch, browser_ok, terminal
+):
+    # Nothing to answer the prompt, or no browser here: don't wait for a key,
+    # the user opens the shown page themselves
+    result, opened = _show_device_code(clirunner, monkeypatch, browser_ok, terminal)
+    assert result.exit_code == 0, result.output
+    assert PRESS_ENTER not in result.output
+    assert WAITING in result.output
+    assert not opened
+
+
+def test_device_code_prompt_cancelled(clirunner, monkeypatch):
+    def _ctrl_c(_prompt):
+        raise KeyboardInterrupt
+
+    result, opened = _show_device_code(
+        clirunner, monkeypatch, browser_ok=True, terminal=True, read_line=_ctrl_c
+    )
+    assert result.exit_code == 1
+    assert "Aborted!" in result.output
+    assert WAITING not in result.output
+    assert not opened
 
 
 @pytest.mark.parametrize(
