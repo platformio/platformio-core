@@ -90,7 +90,7 @@ def ensure_python3(raise_exception=True):
     raise UserSideException(
         "Python 3.9 or later is required for this operation. \n"
         "Please check system requirements:\n"
-        "https://docs.platformio.org/en/latest/core/installation/requirements.html"
+        "https://docs.piolabs.com/core/install/requirements"
     )
 
 

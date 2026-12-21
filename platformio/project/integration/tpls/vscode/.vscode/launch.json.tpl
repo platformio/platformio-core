@@ -101,7 +101,7 @@
 //
 // PlatformIO Debugging Solution
 //
-// Documentation: https://docs.platformio.org/en/latest/plus/debugging.html
-// Configuration: https://docs.platformio.org/en/latest/projectconf/sections/env/options/debug/index.html
+// Documentation: https://docs.piolabs.com/debugging
+// Configuration: https://docs.piolabs.com/reference/platformio-ini/env/debug-options
 
 {{ json.dumps(get_launch_configuration(), indent=4, ensure_ascii=False) }}

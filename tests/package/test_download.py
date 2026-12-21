@@ -120,10 +120,7 @@ def test_failed_download_without_progressbar_is_not_cached(
     assert not list((tmp_path / "downloads").iterdir())
 
 
-LIMIT_MESSAGE = (
-    "Download limit reached. See "
-    "https://docs.piolabs.com/get-started/platformio-account"
-)
+LIMIT_MESSAGE = "Download limit reached. See https://docs.piolabs.com/account"
 
 
 class _RecordingHandler(BaseHTTPRequestHandler):

@@ -235,7 +235,7 @@ For example, see the structure of the following example libraries `Foo` and `Bar
 |  |  |--src
 |  |     |- Bar.c
 |  |     |- Bar.h
-|  |  |- library.json (optional. for custom build options, etc) https://docs.platformio.org/page/librarymanager/config.html
+|  |  |- library.json (optional. for custom build options, etc) https://docs.piolabs.com/reference/library-json
 |  |
 |  |--Foo
 |  |  |- Foo.c
@@ -263,7 +263,7 @@ The PlatformIO Library Dependency Finder will find automatically dependent
 libraries by scanning project source files.
 
 More information about PlatformIO Library Dependency Finder
-- https://docs.platformio.org/page/librarymanager/ldf.html
+- https://docs.piolabs.com/core/libraries/ldf
 """,
         )
 
@@ -281,7 +281,7 @@ determine whether they are fit for use. Unit testing finds problems early
 in the development cycle.
 
 More information about PlatformIO Unit Testing:
-- https://docs.platformio.org/en/latest/advanced/unit-testing/index.html
+- https://docs.piolabs.com/unit-testing
 """,
         )
 

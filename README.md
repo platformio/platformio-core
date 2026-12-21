@@ -1,6 +1,6 @@
 # PlatformIO Core
 
-[![CI Build for PlatformIO Core](https://github.com/platformio/platformio-core/actions/workflows/core.yml/badge.svg)](https://docs.piolabs.com/get-started/platformio-core?utm_source=github&utm_medium=core)
+[![CI Build for PlatformIO Core](https://github.com/platformio/platformio-core/actions/workflows/core.yml/badge.svg)](https://docs.piolabs.com/core?utm_source=github&utm_medium=core)
 [![CI Build for dev-platform examples](https://github.com/platformio/platformio-core/actions/workflows/examples.yml/badge.svg)](https://github.com/platformio/platformio-examples)
 [![CI Build for the Community Projects](https://github.com/platformio/platformio-core/actions/workflows/projects.yml/badge.svg)](https://github.com/platformio/platformio-core/actions/workflows/projects.yml)
 [![Latest Version](https://img.shields.io/pypi/v/platformio.svg)](https://pypi.org/project/platformio/)
@@ -37,21 +37,21 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 
 - [What is PlatformIO?](https://docs.piolabs.com/get-started/what-is-platformio?utm_source=github&utm_medium=core)
 - [PlatformIO IDE](https://platformio.org/platformio-ide?utm_source=github&utm_medium=core)
-- [PlatformIO Core (CLI)](https://docs.piolabs.com/get-started/platformio-core?utm_source=github&utm_medium=core)
+- [PlatformIO Core (CLI)](https://docs.piolabs.com/core?utm_source=github&utm_medium=core)
 - [Project Examples](https://github.com/platformio/platformio-examples?utm_source=github&utm_medium=core)
 
 ## Solutions
 
-- [Library Management](https://docs.piolabs.com/guides/libraries?utm_source=github&utm_medium=core)
-- [Desktop IDEs Integration](https://docs.piolabs.com/guides/ide?utm_source=github&utm_medium=core)
-- [Continuous Integration](https://docs.piolabs.com/guides/ci?utm_source=github&utm_medium=core)
+- [Library Management](https://docs.piolabs.com/core/libraries?utm_source=github&utm_medium=core)
+- [Desktop IDEs Integration](https://docs.piolabs.com/reference/third-party-ides?utm_source=github&utm_medium=core)
+- [Continuous Integration](https://docs.piolabs.com/ci?utm_source=github&utm_medium=core)
 
 **Advanced**
 
-- [Debugging](https://docs.piolabs.com/guides/debugging?utm_source=github&utm_medium=core)
-- [Unit Testing](https://docs.piolabs.com/guides/unit-testing?utm_source=github&utm_medium=core)
-- [Static Code Analysis](https://docs.piolabs.com/guides/static-code-analysis?utm_source=github&utm_medium=core)
-- [Remote Development](https://docs.piolabs.com/guides/remote-development?utm_source=github&utm_medium=core)
+- [Debugging](https://docs.piolabs.com/debugging?utm_source=github&utm_medium=core)
+- [Unit Testing](https://docs.piolabs.com/unit-testing?utm_source=github&utm_medium=core)
+- [Static Code Analysis](https://docs.piolabs.com/static-analysis?utm_source=github&utm_medium=core)
+- [Remote Development](https://docs.piolabs.com/resources/deprecated/pio-remote?utm_source=github&utm_medium=core)
 
 ## Registry
 

@@ -121,7 +121,7 @@ An unexpected error occurred. Further steps:
   `python -m pip install -U platformio` command
 
 * Try to find answer in FAQ Troubleshooting section
-  https://docs.platformio.org/page/faq/index.html
+  https://docs.piolabs.com/resources/faq
 
 * Report this problem to the developers
   https://github.com/platformio/platformio-core/issues
