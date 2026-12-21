@@ -422,7 +422,7 @@ def test_download_limit_after_bypass_raises(monkeypatch: pytest.MonkeyPatch) -> 
 def test_download_limit_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
     # with a token, a 429 is not repeated anonymously and not retried
     monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
-    message = "Limit. https://docs.piolabs.com/get-started/platformio-account"
+    message = "Limit. https://docs.piolabs.com/account"
     http_client = _install_fake_http(
         monkeypatch, [_FakeResponse(429, {}, json.dumps({"message": message}))]
     )

@@ -45,7 +45,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 #### IDE Integration
 
-- Added support for the [Neovim](https://docs.piolabs.com/guides/ide/neovim) text editor
+- Added support for the [Neovim](https://docs.piolabs.com/reference/third-party-ides/neovim) text editor
 - Preserved custom formatting, comments, and settings in `.vscode/extensions.json` during project initialization instead of overwriting the file ([issue #5473](https://github.com/platformio/platformio-core/issues/5473))
 
 #### Command Line and Installation
@@ -61,15 +61,15 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Dropped support for Python 3.6, 3.7 and 3.8, requiring Python 3.9 or newer to run PlatformIO Core ([issue #5414](https://github.com/platformio/platformio-core/issues/5414))
 - Removed support for static code analysis via PVS-Studio following its deprecation by the vendor ([pull #5360](https://github.com/platformio/platformio-core/pull/5360))
 - Added a new `-p, --port` option to the [pio run](https://docs.piolabs.com/reference/cli/pio-run#cmdoption-pio-run-p) command, allowing users to set both `upload_port` and `monitor_port` simultaneously for a more streamlined workflow ([pull #5429](https://github.com/platformio/platformio-core/pull/5429))
-- Added an option to [disable the 99-platformio-udev.rules](https://docs.piolabs.com/reference/cli/pio-settings#disable_udev_rules_check) check, providing greater flexibility in environments where system-level udev configuration is not required ([pull #5204](https://github.com/platformio/platformio-core/pull/5204))
+- Added an option to [disable the 99-platformio-udev.rules](https://docs.piolabs.com/reference/cli/pio-settings#disable-udev-rules-check) check, providing greater flexibility in environments where system-level udev configuration is not required ([pull #5204](https://github.com/platformio/platformio-core/pull/5204))
 - Introduced the [PLATFORMIO_DISABLE_UPGRADE_CHECK](https://docs.piolabs.com/reference/environment-variables#envvar-PLATFORMIO_DISABLE_UPGRADE_CHECK) environment variable, allowing users to disable upgrade availability checks when needed ([pull #5428](https://github.com/platformio/platformio-core/pull/5428))
 - Upgraded the build engine to the latest version of SCons (4.11.1) to improve build performance, reliability, and compatibility with other tools and systems ([release notes](https://github.com/SCons/scons/releases/tag/4.11.1))
 - Increased the maximum length of dependency version specifications to support long package URLs in project manifests ([issue #5459](https://github.com/platformio/platformio-core/issues/5459))
 - Handled Windows path length limitations during package extraction by raising a descriptive error with instructions to [enable long paths](https://docs.piolabs.com/resources/faq/troubleshooting#package-manager) when a "FileNotFoundError" occurs ([issue #5500](https://github.com/platformio/platformio-core/issues/5500))
-- Omitted skipped environments and test suites from the [Unit Testing](https://docs.piolabs.com/guides/unit-testing) summary output when filtering with `-e` or `-f` options ([issue #5402](https://github.com/platformio/platformio-core/issues/5402))
+- Omitted skipped environments and test suites from the [Unit Testing](https://docs.piolabs.com/unit-testing) summary output when filtering with `-e` or `-f` options ([issue #5402](https://github.com/platformio/platformio-core/issues/5402))
 - Fixed an issue that could cause an infinite retry loop when a cached package mirror redirect repeatedly failed ([pull #5435](https://github.com/platformio/platformio-core/pull/5435))
 - Fixed an issue where the library integrity metadata was not invalidated after correcting invalid version requirements ([issue #5232](https://github.com/platformio/platformio-core/issues/5232))
-- Fixed an issue where [Unit Testing](https://docs.piolabs.com/guides/unit-testing) failed on Windows due to improper handling of `Serial.end()` ([issue #5359](https://github.com/platformio/platformio-core/issues/5359))
+- Fixed an issue where [Unit Testing](https://docs.piolabs.com/unit-testing) failed on Windows due to improper handling of `Serial.end()` ([issue #5359](https://github.com/platformio/platformio-core/issues/5359))
 - Fixed an issue with floating-point precision in duration formatting that caused incorrect millisecond reporting ([issue #5424](https://github.com/platformio/platformio-core/issues/5424))
 - Fixed an issue where the test suite status was incorrectly hardcoded as PASSED ([issue #5183](https://github.com/platformio/platformio-core/issues/5183))
 - Fixed an issue where using a relative path with the `-d, --project-dir` option caused [pio device monitor](https://docs.piolabs.com/reference/cli/pio-device/monitor) to fail with a "FileNotFoundError" ([pull #5470](https://github.com/platformio/platformio-core/pull/5470))
@@ -84,10 +84,10 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 ### 6.1.19 (2026-02-04)
 
 - Added support for Python 3.14
-- Upgraded the [Doctest](https://docs.piolabs.com/guides/unit-testing/frameworks/doctest) testing framework to version 2.4.12, the [GoogleTest](https://docs.piolabs.com/guides/unit-testing/frameworks/doctest) to version 1.17.0, and the [Unity](https://docs.piolabs.com/guides/unit-testing/frameworks/unity) to version 2.6.1, incorporating the latest features and improvements for enhanced testing capabilities
-- Enhanced compatibility with the CCLS language server, improving integration with editors like [Emacs](https://docs.piolabs.com/guides/ide/emacs), [Sublime Text](https://docs.piolabs.com/guides/ide/sublimetext), and [Vim](https://docs.piolabs.com/guides/ide/vim) ([issue #5186](https://github.com/platformio/platformio-core/issues/5186))
+- Upgraded the [Doctest](https://docs.piolabs.com/unit-testing/frameworks/doctest) testing framework to version 2.4.12, the [GoogleTest](https://docs.piolabs.com/unit-testing/frameworks/doctest) to version 1.17.0, and the [Unity](https://docs.piolabs.com/unit-testing/frameworks/unity) to version 2.6.1, incorporating the latest features and improvements for enhanced testing capabilities
+- Enhanced compatibility with the CCLS language server, improving integration with editors like [Emacs](https://docs.piolabs.com/reference/third-party-ides/emacs), [Sublime Text](https://docs.piolabs.com/reference/third-party-ides/sublimetext), and [Vim](https://docs.piolabs.com/reference/third-party-ides/vim) ([issue #5186](https://github.com/platformio/platformio-core/issues/5186))
 - Improved error messages for package installation to make it easier to understand when a package is missing or incompatible ([pull #5336](https://github.com/platformio/platformio-core/pull/5336)).
-- Fixed a regression issue where custom build flags were not properly reflected in the [compile_commands.json](https://docs.piolabs.com/guides/compile-commands) file, ensuring accurate compilation database generation
+- Fixed a regression issue where custom build flags were not properly reflected in the [compile_commands.json](https://docs.piolabs.com/core/compile-commands) file, ensuring accurate compilation database generation
 - Fixed an issue where fully-qualified serial port URLs (e.g., `rfc2217://host:port`) were incorrectly treated as wildcard patterns ([issue #5225](https://github.com/platformio/platformio-core/issues/5225))
 - Fixed an issue where the toolchain path in static analysis was not handled correctly if it contained spaces ([pull #5351](https://github.com/platformio/platformio-core/issues/5351))
 - Fixed installation failure when the executable path contains spaces for `postinstall` scripts and handling both list and string command formats ([pull #5366](https://github.com/platformio/platformio-core/pull/5366))
@@ -95,7 +95,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 ### 6.1.18 (2025-03-11)
 
-- Resolved a regression issue that prevented [PIO Home](https://docs.piolabs.com/get-started/platformio-home) from opening external links ([issue #5084](https://github.com/platformio/platformio-core/issues/5084))
+- Resolved a regression issue that prevented [PIO Home](https://docs.piolabs.com/ide/platformio-home) from opening external links ([issue #5084](https://github.com/platformio/platformio-core/issues/5084))
 
 ### 6.1.17 (2025-02-13)
 
@@ -105,7 +105,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Resolved an issue where the `compiledb` target failed to properly escape compiler executable paths containing spaces ([issue #4998](https://github.com/platformio/platformio-core/issues/4998))
 - Resolved an issue with incorrect path resolution when linking static libraries via the [build_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-flags) option ([issue #5004](https://github.com/platformio/platformio-core/issues/5004))
 - Resolved an issue where the `--project-dir` flag did not function correctly with the [pio check](https://docs.piolabs.com/reference/cli/pio-check) and [pio debug](https://docs.piolabs.com/reference/cli/pio-debug) commands ([issue #5029](https://github.com/platformio/platformio-core/issues/5029))
-- Resolved an issue where the [LDF](https://docs.piolabs.com/guides/libraries/ldf) occasionally excluded bundled platform libraries from the dependency graph ([pull #4941](https://github.com/platformio/platformio-core/pull/4941))
+- Resolved an issue where the [LDF](https://docs.piolabs.com/core/libraries/ldf) occasionally excluded bundled platform libraries from the dependency graph ([pull #4941](https://github.com/platformio/platformio-core/pull/4941))
 
 ### 6.1.16 (2024-09-26)
 
@@ -113,12 +113,12 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Introduced the [PLATFORMIO_SYSTEM_TYPE](https://docs.piolabs.com/reference/environment-variables#envvar-PLATFORMIO_SYSTEM_TYPE) environment variable, enabling manual override of the detected system type for greater flexibility and control in custom build environments
 - Enhanced internet connection checks by falling back to HTTPS protocol when HTTP (port 80) fails ([issue #4980](https://github.com/platformio/platformio-core/issues/4980))
 - Upgraded the build engine to the latest version of SCons (4.8.1) to improve build performance, reliability, and compatibility with other tools and systems ([release notes](https://github.com/SCons/scons/releases/tag/4.8.1))
-- Upgraded the [Doctest](https://docs.piolabs.com/guides/unit-testing/frameworks/doctest) testing framework to version 2.4.11, the [GoogleTest](https://docs.piolabs.com/guides/unit-testing/frameworks/doctest) to version 1.15.2, and the [Unity](https://docs.piolabs.com/guides/unit-testing/frameworks/unity) to version 2.6.0, incorporating the latest features and improvements for enhanced testing capabilities
+- Upgraded the [Doctest](https://docs.piolabs.com/unit-testing/frameworks/doctest) testing framework to version 2.4.11, the [GoogleTest](https://docs.piolabs.com/unit-testing/frameworks/doctest) to version 1.15.2, and the [Unity](https://docs.piolabs.com/unit-testing/frameworks/unity) to version 2.6.0, incorporating the latest features and improvements for enhanced testing capabilities
 - Corrected an issue where the incorrect public class was imported for the `DoctestTestRunner` ([issue #4949](https://github.com/platformio/platformio-core/issues/4949))
 
 ### 6.1.15 (2024-04-25)
 
-- Resolved an issue where the [LDF](https://docs.piolabs.com/guides/libraries/ldf) couldn't locate a library dependency declared via version control system repository ([issue #4885](https://github.com/platformio/platformio-core/issues/4885))
+- Resolved an issue where the [LDF](https://docs.piolabs.com/core/libraries/ldf) couldn't locate a library dependency declared via version control system repository ([issue #4885](https://github.com/platformio/platformio-core/issues/4885))
 - Resolved an issue related to the inaccurate detection of the Clang compiler ([pull #4897](https://github.com/platformio/platformio-core/pull/4897))
 
 ### 6.1.14 (2024-03-21)
@@ -127,10 +127,10 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Upgraded the build engine to the latest version of SCons (4.7.0) to improve build performance, reliability, and compatibility with other tools and systems ([release notes](https://github.com/SCons/scons/releases/tag/4.7.0))
 - Broadened version support for the `pyelftools` dependency, enabling compatibility with lower versions and facilitating integration with a wider range of third-party tools ([issue #4834](https://github.com/platformio/platformio-core/issues/4834))
 - Addressed an issue where passing a relative path (`--project-dir`) to the [pio project init](https://docs.piolabs.com/reference/cli/pio-project/init) command resulted in an error ([issue #4847](https://github.com/platformio/platformio-core/issues/4847))
-- Enhanced [Static Code Analysis](https://docs.piolabs.com/guides/static-code-analysis) to accommodate scenarios where custom `src_dir` or `include_dir` are located outside the project folder ([pull #4874](https://github.com/platformio/platformio-core/pull/4874))
+- Enhanced [Static Code Analysis](https://docs.piolabs.com/static-analysis) to accommodate scenarios where custom `src_dir` or `include_dir` are located outside the project folder ([pull #4874](https://github.com/platformio/platformio-core/pull/4874))
 - Corrected the validation of `symlink://` [package specifications](https://docs.piolabs.com/reference/cli/pio-pkg/install#local-folder) , resolving an issue that caused the package manager to repeatedly reinstall dependencies ([pull #4870](https://github.com/platformio/platformio-core/pull/4870))
 - Resolved an issue related to the relative package path in the [pio pkg publish](https://docs.piolabs.com/reference/cli/pio-pkg/publish) command
-- Resolved an issue where the [LDF](https://docs.piolabs.com/guides/libraries/ldf) selected an incorrect library version ([issue #4860](https://github.com/platformio/platformio-core/issues/4860))
+- Resolved an issue where the [LDF](https://docs.piolabs.com/core/libraries/ldf) selected an incorrect library version ([issue #4860](https://github.com/platformio/platformio-core/issues/4860))
 - Resolved an issue with the `hexlify` filter in the [device monitor](https://docs.piolabs.com/reference/cli/pio-device/monitor) command, ensuring proper representation of characters with Unicode code points higher than 127 ([issue #4732](https://github.com/platformio/platformio-core/issues/4732))
 
 ### 6.1.13 (2024-01-12)
@@ -158,21 +158,21 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 ### 6.1.11 (2023-08-31)
 
-- Resolved a possible issue that may cause generated projects for [PlatformIO IDE for VSCode](https://docs.piolabs.com/guides/ide/vscode) to fail to launch a debug session because of a missing "objdump" binary when GDB is not part of the toolchain package
-- Resolved a regression issue that resulted in the malfunction of the Memory Inspection feature within [PIO Home](https://docs.piolabs.com/get-started/platformio-home)
+- Resolved a possible issue that may cause generated projects for [PlatformIO IDE for VSCode](https://docs.piolabs.com/ide) to fail to launch a debug session because of a missing "objdump" binary when GDB is not part of the toolchain package
+- Resolved a regression issue that resulted in the malfunction of the Memory Inspection feature within [PIO Home](https://docs.piolabs.com/ide/platformio-home)
 
 ### 6.1.10 (2023-08-11)
 
-- Resolved an issue that caused generated projects for [PlatformIO IDE for VSCode](https://docs.piolabs.com/guides/ide/vscode) to break when the `-iprefix` compiler flag was used
+- Resolved an issue that caused generated projects for [PlatformIO IDE for VSCode](https://docs.piolabs.com/ide) to break when the `-iprefix` compiler flag was used
 - Resolved an issue encountered while utilizing the [pio pkg exec](https://docs.piolabs.com/reference/cli/pio-pkg/exec) command on the Windows platform to execute Python scripts from a package
 - Implemented a crucial improvement to the [pio run](https://docs.piolabs.com/reference/cli/pio-run) command, guaranteeing that the `monitor` target is not executed if any of the preceding targets, such as `upload`, encounter failures
-- [Cppcheck](https://docs.piolabs.com/guides/static-code-analysis/tools/cppcheck) v2.11 with new checks, CLI commands and various analysis improvements
+- [Cppcheck](https://docs.piolabs.com/static-analysis/tools/cppcheck) v2.11 with new checks, CLI commands and various analysis improvements
 - Resolved a critical issue that arose on macOS ARM platforms due to the Python "requests" module, leading to a "ModuleNotFoundError: No module named 'chardet'" ([issue #4702](https://github.com/platformio/platformio-core/issues/4702))
 
 ### 6.1.9 (2023-07-06)
 
 - Rectified a regression bug that occurred when the `-include` flag was passed via the [build_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-flags) option as a relative path and subsequently expanded ([issue #4683](https://github.com/platformio/platformio-core/issues/4683))
-- Resolved an issue that resulted in unresolved absolute toolchain paths when generating the [Compilation database "compile_commands.json"](https://docs.piolabs.com/guides/compile-commands) ([issue #4684](https://github.com/platformio/platformio-core/issues/4684))
+- Resolved an issue that resulted in unresolved absolute toolchain paths when generating the [Compilation database "compile_commands.json"](https://docs.piolabs.com/core/compile-commands) ([issue #4684](https://github.com/platformio/platformio-core/issues/4684))
 
 ### 6.1.8 (2023-07-05)
 
@@ -180,7 +180,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Enhanced the parsing of the ["platformio.ini"](https://docs.piolabs.com/reference/platformio-ini) configuration file to provide comprehensive diagnostic information
 - Expanded the functionality of the [library.json](https://docs.piolabs.com/reference/library-json) manifest by allowing the use of the underscore symbol in the [keywords](https://docs.piolabs.com/reference/library-json/keywords) field
 - Optimized project integration templates to address the issue of long paths on Windows ([issue #4652](https://github.com/platformio/platformio-core/issues/4652))
-- Refactored [Unit Testing](https://docs.piolabs.com/guides/unit-testing) engine to resolve compiler warnings with "-Wpedantic" option ([pull #4671](https://github.com/platformio/platformio-core/pull/4671))
+- Refactored [Unit Testing](https://docs.piolabs.com/unit-testing) engine to resolve compiler warnings with "-Wpedantic" option ([pull #4671](https://github.com/platformio/platformio-core/pull/4671))
 - Eliminated erroneous warning regarding the use of obsolete PlatformIO Core when downgrading to the stable version ([issue #4664](https://github.com/platformio/platformio-core/issues/4664))
 - Updated the [pio project metadata](https://docs.piolabs.com/reference/cli/pio-project/metadata) command to return C/C++ flags as parsed Unix shell arguments when dumping project build metadata
 - Resolved a critical issue related to the usage of the `-include` flag within the [build_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-flags) option, specifically when employing dynamic variables ([issue #4682](https://github.com/platformio/platformio-core/issues/4682))
@@ -194,16 +194,16 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Added the ability to run only the [device monitor](https://docs.piolabs.com/reference/cli/pio-device/monitor) when using the [pio run -t monitor](https://docs.piolabs.com/reference/cli/pio-run) command, saving you time and resources by skipping the build process
 - Implemented a new feature to store device monitor logs in the project's `logs` folder, making it easier to access and review device monitor logs for your projects ([issue #4596](https://github.com/platformio/platformio-core/issues/4596))
 - Improved support for projects located on Windows network drives, including Network Shared Folder, Dropbox, OneDrive, Google Drive, and other similar services ([issue #3417](https://github.com/platformio/platformio-core/issues/3417))
-- Improved source file filtering functionality for the [Static Code Analysis](https://docs.piolabs.com/guides/static-code-analysis) feature, making it easier to analyze only the code you need to
+- Improved source file filtering functionality for the [Static Code Analysis](https://docs.piolabs.com/static-analysis) feature, making it easier to analyze only the code you need to
 - Upgraded the build engine to the latest version of SCons (4.5.2) to improve build performance, reliability, and compatibility with other tools and systems ([release notes](https://github.com/SCons/scons/releases/tag/4.5.2))
 - Implemented a fix for shell injection vulnerabilities when converting INO files to CPP, ensuring your code is safe and secure ([issue #4532](https://github.com/platformio/platformio-core/issues/4532))
-- Restored the project generator for the [NetBeans IDE](https://docs.piolabs.com/guides/ide/netbeans), providing you with more flexibility and options for your development workflow
+- Restored the project generator for the [NetBeans IDE](https://docs.piolabs.com/reference/third-party-ides/netbeans), providing you with more flexibility and options for your development workflow
 - Resolved installation issues with PIO Remote on Raspberry Pi and other small form-factor PCs ([issue #4425](https://github.com/platformio/platformio-core/issues/4425), [issue #4493](https://github.com/platformio/platformio-core/issues/4493), [issue #4607](https://github.com/platformio/platformio-core/issues/4607))
 - Resolved an issue where the [build_cache_dir](https://docs.piolabs.com/reference/platformio-ini/platformio/build-cache-dir) setting was not being recognized consistently across multiple environments ([issue #4574](https://github.com/platformio/platformio-core/issues/4574))
 - Resolved an issue where organization details could not be updated using the [pio org update](https://docs.piolabs.com/reference/cli/pio-org/update) command
 - Resolved an issue where the incorrect debugging environment was generated for VSCode in "Auto" mode ([issue #4597](https://github.com/platformio/platformio-core/issues/4597))
 - Resolved an issue where native tests would fail if a custom program name was specified ([issue #4546](https://github.com/platformio/platformio-core/issues/4546))
-- Resolved an issue where the PlatformIO [Debugging](https://docs.piolabs.com/guides/debugging) solution was not escaping the tool installation process into MI2 correctly ([issue #4565](https://github.com/platformio/platformio-core/issues/4565))
+- Resolved an issue where the PlatformIO [Debugging](https://docs.piolabs.com/debugging) solution was not escaping the tool installation process into MI2 correctly ([issue #4565](https://github.com/platformio/platformio-core/issues/4565))
 - Resolved an issue where multiple targets were not executed sequentially ([issue #4604](https://github.com/platformio/platformio-core/issues/4604))
 - Resolved an issue where upgrading PlatformIO Core fails on Windows with Python 3.11 ([issue #4540](https://github.com/platformio/platformio-core/issues/4540))
 
@@ -212,7 +212,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Added support for Python 3.11
 - Added a new [name](https://docs.piolabs.com/reference/platformio-ini/platformio/description) configuration option to customize a project name ([pull #4498](https://github.com/platformio/platformio-core/pull/4498))
 - Made assets (templates, `99-platformio-udev.rules`) part of Python's module ([issue #4458](https://github.com/platformio/platformio-core/issues/4458))
-- Updated [Clang-Tidy](https://docs.piolabs.com/guides/static-code-analysis/tools/clang-tidy) check tool to v15.0.5 with new diagnostics and bugfixes
+- Updated [Clang-Tidy](https://docs.piolabs.com/static-analysis/tools/clang-tidy) check tool to v15.0.5 with new diagnostics and bugfixes
 - Removed dependency on the "zeroconf" package and install it only when a user lists mDNS devices (issue with zeroconf's LGPL license)
 - Show the real error message instead of "Can not remove temporary directory" when ["platformio.ini"](https://docs.piolabs.com/reference/platformio-ini) configuration file is broken ([issue #4480](https://github.com/platformio/platformio-core/issues/4480))
 - Fixed an issue with an incorrect test summary when a testcase name includes a colon ([issue #4508](https://github.com/platformio/platformio-core/issues/4508))
@@ -222,7 +222,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 ### 6.1.5 (2022-11-01)
 
 - Added a new [enable_proxy_strict_ssl](https://docs.piolabs.com/reference/cli/pio-settings) setting to disable the proxy server certificate verification ([issue #4432](https://github.com/platformio/platformio-core/issues/4432))
-- Documented [PlatformIO Core Proxy Configuration](https://docs.piolabs.com/get-started/install/proxy-configuration)
+- Documented [PlatformIO Core Proxy Configuration](https://docs.piolabs.com/core/install/proxy-configuration)
 - Speeded up device port finder by avoiding loading board HWIDs from development platforms
 - Improved caching of build metadata in debug mode
 - Fixed an issue when [pio pkg install --storage-dir](https://docs.piolabs.com/reference/cli/pio-pkg/install) command requires PlatformIO project ([issue #4410](https://github.com/platformio/platformio-core/issues/4410))
@@ -245,7 +245,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 ### 6.1.2 (2022-07-18)
 
-- Export a `PIO_UNIT_TESTING` macro to the project source files and dependent libraries in the [Unit Testing](https://docs.piolabs.com/guides/unit-testing) mode
+- Export a `PIO_UNIT_TESTING` macro to the project source files and dependent libraries in the [Unit Testing](https://docs.piolabs.com/unit-testing) mode
 - Improved detection of Windows architecture ([issue #4353](https://github.com/platformio/platformio-core/issues/4353))
 - Warn about unknown [device monitor filters](https://docs.piolabs.com/reference/cli/pio-device/monitor#filters) ([issue #4362](https://github.com/platformio/platformio-core/issues/4362))
 - Fixed a regression bug when [libArchive](https://docs.piolabs.com/reference/library-json/build/libarchive) option declared in the [library.json](https://docs.piolabs.com/reference/library-json) manifest was ignored ([issue #4351](https://github.com/platformio/platformio-core/issues/4351))
@@ -258,7 +258,7 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 - Show "TimeoutError" only in the verbose mode when can not find a serial port
 - Fixed an issue when a serial port was not automatically detected if the board has predefined HWIDs
 - Fixed an issue with endless scanning of project dependencies ([issue #4349](https://github.com/platformio/platformio-core/issues/4349))
-- Fixed an issue with [LDF](https://docs.piolabs.com/guides/libraries/ldf) when incompatible libraries were used for the working project environment with the missed framework ([pull #4346](https://github.com/platformio/platformio-core/pull/4346))
+- Fixed an issue with [LDF](https://docs.piolabs.com/core/libraries/ldf) when incompatible libraries were used for the working project environment with the missed framework ([pull #4346](https://github.com/platformio/platformio-core/pull/4346))
 
 ### 6.1.0 (2022-07-06)
 
@@ -267,17 +267,17 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
   - Automatically reconnect device monitor if a connection fails
   - Added new [pio device monitor --no-reconnect](https://docs.piolabs.com/reference/cli/pio-device/monitor#cmdoption-pio-device-monitor-no-reconnect) option to disable automatic reconnection
   - Handle device monitor disconnects more gracefully ([issue #3939](https://github.com/platformio/platformio-core/issues/3939))
-  - Improved a serial port finder for [Black Magic Probe](https://docs.piolabs.com/hardware/debug-probes/blackmagic) ([issue #4023](https://github.com/platformio/platformio-core/issues/4023))
+  - Improved a serial port finder for [Black Magic Probe](https://docs.piolabs.com/debugging/probes/blackmagic) ([issue #4023](https://github.com/platformio/platformio-core/issues/4023))
   - Improved a serial port finder for a board with predefined HWIDs
-  - Replaced `monitor_flags` with independent project configuration options: [monitor_parity](https://docs.piolabs.com/reference/platformio-ini/env/monitor-options#monitor-parity), [monitor_eol](https://docs.piolabs.com/reference/platformio-ini/env/monitor-options#monitor-eol), [monitor_raw](https://docs.piolabs.com/reference/platformio-ini/env/monitor-options#monitor-raw), [monitor_echo](https://docs.piolabs.com/reference/platformio-ini/env/monitor-options#monitor-echo)
+  - Replaced `monitor_flags` with independent project configuration options: [monitor_parity](https://docs.piolabs.com/reference/platformio-ini/env/monitor-parity), [monitor_eol](https://docs.piolabs.com/reference/platformio-ini/env/monitor-eol), [monitor_raw](https://docs.piolabs.com/reference/platformio-ini/env/monitor-raw), [monitor_echo](https://docs.piolabs.com/reference/platformio-ini/env/monitor-echo)
   - Fixed an issue when the monitor filters were not applied in their order ([issue #4320](https://github.com/platformio/platformio-core/issues/4320))
 
 - **Unit Testing**
 
-  - Updated "Getting Started" documentation for [GoogleTest](https://docs.piolabs.com/guides/unit-testing/frameworks/googletest) testing and mocking framework
-  - Export [Unit Testing](https://docs.piolabs.com/guides/unit-testing) flags only to the project build environment (`projenv`, files in "src" folder)
+  - Updated "Getting Started" documentation for [GoogleTest](https://docs.piolabs.com/unit-testing/frameworks/googletest) testing and mocking framework
+  - Export [Unit Testing](https://docs.piolabs.com/unit-testing) flags only to the project build environment (`projenv`, files in "src" folder)
   - Merged the "building" stage with "uploading" for the embedded target ([issue #4307](https://github.com/platformio/platformio-core/issues/4307))
-  - Do not resolve dependencies from the project "src" folder when the [test_build_src](https://docs.piolabs.com/reference/platformio-ini/env/test-options#test-build-src) option is not enabled
+  - Do not resolve dependencies from the project "src" folder when the [test_build_src](https://docs.piolabs.com/reference/platformio-ini/env/test-build-src) option is not enabled
   - Do not immediately terminate a testing program when results are received
   - Fixed an issue when a custom [pio test --project-config](https://docs.piolabs.com/reference/cli/pio-test#cmdoption-pio-test-c) was not handled properly ([issue #4299](https://github.com/platformio/platformio-core/issues/4299))
   - Fixed an issue when testing results were wrong in the verbose mode ([issue #4336](https://github.com/platformio/platformio-core/issues/4336))
@@ -289,21 +289,21 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
     - Allowed to declare actions in the [PRE-type scripts](https://docs.piolabs.com/reference/scripting-api/launch-types) even if the target is not ready yet
     - Allowed library maintainers to use Pre & Post Actions in the library [extraScript](https://docs.piolabs.com/reference/library-json/build/extrascript)
 
-  - Documented [Stringification](https://docs.piolabs.com/reference/platformio-ini/env/build-options#stringification) – converting a macro argument into a string constant ([issue #4310](https://github.com/platformio/platformio-core/issues/4310))
+  - Documented [Stringification](https://docs.piolabs.com/reference/platformio-ini/env/build-flags#stringification) – converting a macro argument into a string constant ([issue #4310](https://github.com/platformio/platformio-core/issues/4310))
 
   - Added new [pio run --monitor-port](https://docs.piolabs.com/reference/cli/pio-run#cmdoption-pio-run-monitor-port) option to specify custom device monitor port to the `monitor` target ([issue #4337](https://github.com/platformio/platformio-core/issues/4337))
 
-  - Added `env.StringifyMacro(value)` helper function for the [Advanced Scripting](https://docs.piolabs.com/guides/scripting)
+  - Added `env.StringifyMacro(value)` helper function for the [Advanced Scripting](https://docs.piolabs.com/core/scripting)
 
   - Allowed to `Import("projenv")` in a library extra script ([issue #4305](https://github.com/platformio/platformio-core/issues/4305))
 
-  - Fixed an issue when the [build_unflags](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-unflags) operation ignores a flag value ([issue #4309](https://github.com/platformio/platformio-core/issues/4309))
+  - Fixed an issue when the [build_unflags](https://docs.piolabs.com/reference/platformio-ini/env/build-unflags) operation ignores a flag value ([issue #4309](https://github.com/platformio/platformio-core/issues/4309))
 
-  - Fixed an issue when the [build_unflags](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-unflags) option was not applied to the `ASPPFLAGS` scope
+  - Fixed an issue when the [build_unflags](https://docs.piolabs.com/reference/platformio-ini/env/build-unflags) option was not applied to the `ASPPFLAGS` scope
 
-  - Fixed an issue on Windows OS when flags were wrapped to the temporary file while generating the [Compilation database "compile_commands.json"](https://docs.piolabs.com/guides/compile-commands)
+  - Fixed an issue on Windows OS when flags were wrapped to the temporary file while generating the [Compilation database "compile_commands.json"](https://docs.piolabs.com/core/compile-commands)
 
-  - Fixed an issue with the [LDF](https://docs.piolabs.com/guides/libraries/ldf) when recursively scanning dependencies in the `chain` mode
+  - Fixed an issue with the [LDF](https://docs.piolabs.com/core/libraries/ldf) when recursively scanning dependencies in the `chain` mode
 
   - Fixed a "PermissionError" on Windows when running "clean" or "cleanall" targets ([issue #4331](https://github.com/platformio/platformio-core/issues/4331))
 
@@ -317,11 +317,11 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 ### 6.0.2 (2022-06-01)
 
-- Control [Unit Testing](https://docs.piolabs.com/guides/unit-testing) verbosity with a new multilevel [pio test -v](https://docs.piolabs.com/reference/cli/pio-test#cmdoption-pio-test-v) command option ([issue #4276](https://github.com/platformio/platformio-core/issues/4276))
+- Control [Unit Testing](https://docs.piolabs.com/unit-testing) verbosity with a new multilevel [pio test -v](https://docs.piolabs.com/reference/cli/pio-test#cmdoption-pio-test-v) command option ([issue #4276](https://github.com/platformio/platformio-core/issues/4276))
 - Follow symbolic links during searching for the unit test suites ([issue #4288](https://github.com/platformio/platformio-core/issues/4288))
 - Show a warning when testing an empty project without a test suite ([issue #4278](https://github.com/platformio/platformio-core/issues/4278))
-- Improved support for [Asking for input (prompts)](https://docs.piolabs.com/guides/scripting/examples/asking-for-input)
-- Fixed an issue when the [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-src-flags) option was applied outside the project scope ([issue #4277](https://github.com/platformio/platformio-core/issues/4277))
+- Improved support for [Asking for input (prompts)](https://docs.piolabs.com/core/scripting/examples/asking-for-input)
+- Fixed an issue when the [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-src-flags) option was applied outside the project scope ([issue #4277](https://github.com/platformio/platformio-core/issues/4277))
 - Fixed an issue with debugging assembly files without preprocessor (".s")
 
 ### 6.0.1 (2022-05-17)
@@ -349,9 +349,9 @@ Please check the [Migration guide from 5.x to 6.0](https://docs.piolabs.com/reso
 
   - Package Manifest
 
-    - Added support for ["scripts"](https://docs.piolabs.com/reference/library-json#scripts) ([issue #485](https://github.com/platformio/platformio-core/issues/485))
-    - Added support for [multi-licensed](https://docs.piolabs.com/reference/library-json#license) packages using SPDX Expressions ([issue #4037](https://github.com/platformio/platformio-core/issues/4037))
-    - Added support for ["dependencies"](https://docs.piolabs.com/reference/library-json#dependencies) declared in a "tool" package manifest
+    - Added support for ["scripts"](https://docs.piolabs.com/reference/library-json/scripts) ([issue #485](https://github.com/platformio/platformio-core/issues/485))
+    - Added support for [multi-licensed](https://docs.piolabs.com/reference/library-json/license) packages using SPDX Expressions ([issue #4037](https://github.com/platformio/platformio-core/issues/4037))
+    - Added support for ["dependencies"](https://docs.piolabs.com/reference/library-json/dependencies) declared in a "tool" package manifest
 
   - Added support for [symbolic links](https://docs.piolabs.com/reference/cli/pio-pkg/install#local-folder) allowing pointing the local source folder to the Package Manager ([issue #3348](https://github.com/platformio/platformio-core/issues/3348))
 
@@ -363,64 +363,64 @@ Please check the [Migration guide from 5.x to 6.0](https://docs.piolabs.com/reso
 
   - Dropped automatic updates of global libraries and development platforms ([issue #4179](https://github.com/platformio/platformio-core/issues/4179))
 
-  - Dropped support for the "pythonPackages" field in "platform.json" manifest in favor of [Extra Python Dependencies](https://docs.piolabs.com/guides/scripting/examples/extra-python-packages)
+  - Dropped support for the "pythonPackages" field in "platform.json" manifest in favor of [Extra Python Dependencies](https://docs.piolabs.com/core/scripting/examples/extra-python-packages)
 
   - Fixed an issue when manually removed dependencies from the ["platformio.ini"](https://docs.piolabs.com/reference/platformio-ini) configuration file were not uninstalled from the storage ([issue #3076](https://github.com/platformio/platformio-core/issues/3076))
 
 - **Unit Testing**
 
-  - Refactored from scratch [Unit Testing](https://docs.piolabs.com/guides/unit-testing) solution and its documentation
-  - New: [Test Hierarchy](https://docs.piolabs.com/guides/unit-testing/structure) ([issue #4135](https://github.com/platformio/platformio-core/issues/4135))
-  - New: [Doctest](https://docs.piolabs.com/guides/unit-testing/frameworks/doctest) testing framework ([issue #4240](https://github.com/platformio/platformio-core/issues/4240))
-  - New: [GoogleTest](https://docs.piolabs.com/guides/unit-testing/frameworks/googletest) testing and mocking framework ([issue #3572](https://github.com/platformio/platformio-core/issues/3572))
-  - New: [Semihosting](https://docs.piolabs.com/guides/unit-testing/semihosting) ([issue #3516](https://github.com/platformio/platformio-core/issues/3516))
-  - New: Hardware [Simulators](https://docs.piolabs.com/guides/unit-testing/simulators) for Unit Testing (QEMU, Renode, SimAVR, and custom solutions)
-  - New: `test` [build configuration](https://docs.piolabs.com/guides/projects/build-configurations)
-  - Added support for a [custom testing framework](https://docs.piolabs.com/guides/unit-testing/frameworks/custom)
-  - Added support for a custom [testing command](https://docs.piolabs.com/reference/platformio-ini/env/test-options#test-testing-command)
-  - Added support for a [custom Unity library](https://docs.piolabs.com/guides/unit-testing/frameworks/custom/examples/custom-unity-library) ([issue #3980](https://github.com/platformio/platformio-core/issues/3980))
-  - Added support for the `socket://` and `rfc2217://` protocols using [test_port](https://docs.piolabs.com/reference/platformio-ini/env/test-options#test-port) option ([issue #4229](https://github.com/platformio/platformio-core/issues/4229))
+  - Refactored from scratch [Unit Testing](https://docs.piolabs.com/unit-testing) solution and its documentation
+  - New: [Test Hierarchy](https://docs.piolabs.com/unit-testing/structure) ([issue #4135](https://github.com/platformio/platformio-core/issues/4135))
+  - New: [Doctest](https://docs.piolabs.com/unit-testing/frameworks/doctest) testing framework ([issue #4240](https://github.com/platformio/platformio-core/issues/4240))
+  - New: [GoogleTest](https://docs.piolabs.com/unit-testing/frameworks/googletest) testing and mocking framework ([issue #3572](https://github.com/platformio/platformio-core/issues/3572))
+  - New: [Semihosting](https://docs.piolabs.com/unit-testing/semihosting) ([issue #3516](https://github.com/platformio/platformio-core/issues/3516))
+  - New: Hardware [Simulators](https://docs.piolabs.com/unit-testing/simulators) for Unit Testing (QEMU, Renode, SimAVR, and custom solutions)
+  - New: `test` [build configuration](https://docs.piolabs.com/core/projects/build-configurations)
+  - Added support for a [custom testing framework](https://docs.piolabs.com/unit-testing/frameworks/custom)
+  - Added support for a custom [testing command](https://docs.piolabs.com/reference/platformio-ini/env/test-testing-command)
+  - Added support for a [custom Unity library](https://docs.piolabs.com/unit-testing/frameworks/custom/examples/custom-unity-library) ([issue #3980](https://github.com/platformio/platformio-core/issues/3980))
+  - Added support for the `socket://` and `rfc2217://` protocols using [test_port](https://docs.piolabs.com/reference/platformio-ini/env/test-port) option ([issue #4229](https://github.com/platformio/platformio-core/issues/4229))
   - List available project tests with a new [pio test --list-tests](https://docs.piolabs.com/reference/cli/pio-test#cmdoption-pio-test-list-tests) option
   - Pass extra arguments to the testing program with a new [pio test --program-arg](https://docs.piolabs.com/reference/cli/pio-test#cmdoption-pio-test-a) option ([issue #3132](https://github.com/platformio/platformio-core/issues/3132))
   - Generate reports in JUnit and JSON formats using the [pio test](https://docs.piolabs.com/reference/cli/pio-test) command ([issue #2891](https://github.com/platformio/platformio-core/issues/2891))
   - Provide more information when the native program crashed on a host (errored with a non-zero return code) ([issue #3429](https://github.com/platformio/platformio-core/issues/3429))
   - Improved automatic detection of a testing serial port ([issue #4076](https://github.com/platformio/platformio-core/issues/4076))
   - Fixed an issue when command line parameters (`--ignore`, `--filter`) do not override values defined in the ["platformio.ini"](https://docs.piolabs.com/reference/platformio-ini) configuration file ([issue #3845](https://github.com/platformio/platformio-core/issues/3845))
-  - Renamed the "test_build_project_src" project configuration option to the [test_build_src](https://docs.piolabs.com/reference/platformio-ini/env/test-options#test-build-src)
-  - Removed the "test_transport" option in favor of the [Custom "unity_config.h"](https://docs.piolabs.com/guides/unit-testing/frameworks/unity)
+  - Renamed the "test_build_project_src" project configuration option to the [test_build_src](https://docs.piolabs.com/reference/platformio-ini/env/test-build-src)
+  - Removed the "test_transport" option in favor of the [Custom "unity_config.h"](https://docs.piolabs.com/unit-testing/frameworks/unity)
 
 - **Static Code Analysis**
 
   - Updated analysis tools:
 
-    - [Cppcheck](https://docs.piolabs.com/guides/static-code-analysis/tools/cppcheck) v2.7 with various checker improvements and fixed false positives
+    - [Cppcheck](https://docs.piolabs.com/static-analysis/tools/cppcheck) v2.7 with various checker improvements and fixed false positives
 
-  - Added support for the custom [Clang-Tidy](https://docs.piolabs.com/guides/static-code-analysis/tools/clang-tidy) configuration file ([issue #4186](https://github.com/platformio/platformio-core/issues/4186))
+  - Added support for the custom [Clang-Tidy](https://docs.piolabs.com/static-analysis/tools/clang-tidy) configuration file ([issue #4186](https://github.com/platformio/platformio-core/issues/4186))
 
-  - Added ability to override a tool version using the [platform_packages](https://docs.piolabs.com/reference/platformio-ini/env/platform-options#platform-packages) option ([issue #3798](https://github.com/platformio/platformio-core/issues/3798))
+  - Added ability to override a tool version using the [platform_packages](https://docs.piolabs.com/reference/platformio-ini/env/platform-packages) option ([issue #3798](https://github.com/platformio/platformio-core/issues/3798))
 
   - Fixed an issue with improper handling of defects that don't specify a source file ([issue #4237](https://github.com/platformio/platformio-core/issues/4237))
 
 - **Build System**
 
   - Show project dependency licenses when building in the verbose mode
-  - Fixed an issue when [LDF](https://docs.piolabs.com/guides/libraries/ldf) ignores the project [lib_deps](https://docs.piolabs.com/reference/platformio-ini/env/library-options#lib-deps) while resolving library dependencies ([issue #3598](https://github.com/platformio/platformio-core/issues/3598))
+  - Fixed an issue when [LDF](https://docs.piolabs.com/core/libraries/ldf) ignores the project [lib_deps](https://docs.piolabs.com/reference/platformio-ini/env/lib-deps) while resolving library dependencies ([issue #3598](https://github.com/platformio/platformio-core/issues/3598))
   - Fixed an issue with calling an extra script located outside a project ([issue #4220](https://github.com/platformio/platformio-core/issues/4220))
   - Fixed an issue when GCC preprocessor was applied to the ".s" assembly files on case-sensitive OS such as Window OS ([issue #3917](https://github.com/platformio/platformio-core/issues/3917))
-  - Fixed an issue when [LDF](https://docs.piolabs.com/guides/libraries/ldf) ignores [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-src-flags) in the "deep+" mode ([issue #4253](https://github.com/platformio/platformio-core/issues/4253))
+  - Fixed an issue when [LDF](https://docs.piolabs.com/core/libraries/ldf) ignores [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-src-flags) in the "deep+" mode ([issue #4253](https://github.com/platformio/platformio-core/issues/4253))
 
 - **Integration**
 
   - Added a new build variable (`COMPILATIONDB_INCLUDE_TOOLCHAIN`) to include toolchain paths in the compilation database ([issue #3735](https://github.com/platformio/platformio-core/issues/3735))
-  - Changed a default path for compilation database [compile_commands.json](https://docs.piolabs.com/guides/compile-commands) to the project root
+  - Changed a default path for compilation database [compile_commands.json](https://docs.piolabs.com/core/compile-commands) to the project root
   - Enhanced integration for Qt Creator ([issue #3046](https://github.com/platformio/platformio-core/issues/3046))
 
 - **Project Configuration**
 
   - Extended [Interpolation of Values](https://docs.piolabs.com/reference/platformio-ini/interpolation) with `${this}` pattern ([issue #3953](https://github.com/platformio/platformio-core/issues/3953))
   - Embed environment name of the current section in the ["platformio.ini"](https://docs.piolabs.com/reference/platformio-ini) configuration file using `${this.__env__}` pattern
-  - Renamed the "src_build_flags" project configuration option to the [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-src-flags)
-  - Renamed the "src_filter" project configuration option to the [build_src_filter](https://docs.piolabs.com/reference/platformio-ini/env/build-options#build-src-filter)
+  - Renamed the "src_build_flags" project configuration option to the [build_src_flags](https://docs.piolabs.com/reference/platformio-ini/env/build-src-flags)
+  - Renamed the "src_filter" project configuration option to the [build_src_filter](https://docs.piolabs.com/reference/platformio-ini/env/build-src-filter)
 
 - **Miscellaneous**
 
