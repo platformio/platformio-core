@@ -18,7 +18,9 @@
 import json
 import os
 import shutil
+import sys
 from collections import Counter
+from contextlib import nullcontext, redirect_stdout
 from time import time
 
 import click
@@ -80,7 +82,9 @@ def cli(  # pylint: disable=too-many-positional-arguments
         project_dir = find_project_dir_above(project_dir)
 
     results = []
-    with fs.cd(project_dir):
+    stdout = sys.stdout
+    diagnostics = redirect_stdout(sys.stderr) if json_output else nullcontext()
+    with fs.cd(project_dir), diagnostics:
         config = ProjectConfig.get_instance(project_conf)
         config.validate(environment)
 
@@ -187,7 +191,7 @@ def cli(  # pylint: disable=too-many-positional-arguments
                     print_processing_footer(result)
 
         if json_output:
-            click.echo(json.dumps(results_to_json(results)))
+            click.echo(json.dumps(results_to_json(results)), file=stdout)
         elif not silent:
             print_check_summary(results, verbose=verbose)
 
