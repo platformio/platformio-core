@@ -14,6 +14,7 @@
 
 # pylint: disable=unused-argument
 
+import json
 import logging
 import os
 import time
@@ -475,6 +476,38 @@ def test_symlink(tmp_path: Path):
     fs.rmtree(str(external_pkg_dir))
     lm.memcache_reset()
     assert ["Installed"] == [pkg.metadata.name for pkg in lm.get_installed()]
+
+
+def test_symlink_with_linked_cwd(tmp_path: Path):
+    # The `cwd` saved in a `.pio-link` file can be a path through a linked folder or,
+    # on Windows, have another drive letter case. Library builders and the package
+    # manager must still agree on the library path, as `lib_ldf_mode = off` matches
+    # `lib_deps` to libraries by that path (issue #5421)
+    project_dir = tmp_path / "project"
+    lib_dir = project_dir / "MyLib"
+    lib_dir.mkdir(parents=True)
+    (lib_dir / "library.json").write_text('{"name": "MyLib", "version": "1.0.0"}')
+    linked_dir = tmp_path / "linked"
+    try:
+        os.symlink(project_dir, linked_dir, target_is_directory=True)
+    except OSError:  # no symlink privilege on Windows: a junction needs none
+        import _winapi  # pylint: disable=import-outside-toplevel
+
+        _winapi.CreateJunction(str(project_dir), str(linked_dir))
+
+    storage_dir = project_dir / ".pio" / "libdeps" / "env"
+    storage_dir.mkdir(parents=True)
+    link_path = storage_dir / "MyLib.pio-link"
+    link_path.write_text(
+        json.dumps(
+            dict(cwd=str(linked_dir), spec=dict(name="MyLib", uri="symlink://MyLib"))
+        )
+    )
+
+    lm = LibraryPackageManager(str(storage_dir))
+    pkg_dir, _ = LibraryPackageManager.resolve_symlink(str(link_path))
+    assert pkg_dir == lm.get_package("MyLib").path
+    assert pkg_dir == os.path.realpath(lib_dir)
 
 
 def test_scripts(isolated_pio_core, tmp_path: Path):
