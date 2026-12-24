@@ -13,12 +13,13 @@
 # limitations under the License.
 
 import json
+import os
 import re
 import subprocess
 
 import click
 
-from platformio import VERSION, __version__, app, exception
+from platformio import VERSION, __version__, app, exception, fs
 from platformio.compat import is_proxy_set
 from platformio.http import fetch_remote_content
 from platformio.package.manager.core import update_core_packages
@@ -32,24 +33,48 @@ DEVELOP_INIT_SCRIPT_URL = (
 )
 
 
+class HomebrewManagedError(exception.UserSideException):
+    MESSAGE = (
+        "This PlatformIO Core is installed and managed by Homebrew. "
+        "Please use the following command instead:\n{0}"
+    )
+
+
 @click.command("upgrade", short_help="Upgrade PlatformIO Core to the latest version")
 @click.option("--dev", is_flag=True, help="Use development branch")
+@click.option(
+    "--stable",
+    is_flag=True,
+    help="Use the latest stable release, even if a development version is installed",
+)
 @click.option("--verbose", "-v", is_flag=True)
-def cli(dev, verbose):
+def cli(dev, stable, verbose):
+    if dev and stable:
+        raise click.UsageError("Options `--dev` and `--stable` are mutually exclusive")
+
     update_core_packages()
 
-    if not dev and __version__ == get_latest_version():
+    latest_version = None if dev else get_latest_version(stable)
+    if __version__ == latest_version:
         return click.secho(
             "You're up-to-date!\nPlatformIO %s is currently the "
             "newest version available." % __version__,
             fg="green",
         )
 
+    to_develop = dev or (is_develop_version() and not stable)
+    if is_homebrew_install():
+        raise HomebrewManagedError(get_homebrew_upgrade_command(to_develop))
+
     click.secho("Please wait while upgrading PlatformIO Core ...", fg="yellow")
 
     python_exe = get_pythonexe_path()
-    to_develop = dev or not all(c.isdigit() for c in __version__ if c != ".")
-    pkg_spec = DEVELOP_ZIP_URL if to_develop else "platformio"
+    pkg_spec = "platformio"
+    if to_develop:
+        pkg_spec = DEVELOP_ZIP_URL
+    elif stable:
+        # pip replaces a newer development version only with an exact version
+        pkg_spec = f"platformio=={latest_version}"
 
     try:
         # PIO Core and its PyPI dependencies
@@ -109,9 +134,28 @@ def get_pip_install_args(python_exe, pkg_spec):
     return args
 
 
-def get_latest_version():
+def is_develop_version():
+    return not all(c.isdigit() for c in __version__ if c != ".")
+
+
+def is_homebrew_install():
+    return os.path.join("Cellar", "platformio") in fs.get_source_dir()
+
+
+def get_homebrew_upgrade_command(to_develop):
+    if to_develop != is_develop_version():
+        # `brew upgrade` does not switch between the stable and HEAD versions
+        return "brew uninstall platformio && brew install %splatformio" % (
+            "--HEAD " if to_develop else ""
+        )
+    if to_develop:
+        return "brew upgrade --fetch-HEAD platformio"
+    return "brew update && brew upgrade platformio"
+
+
+def get_latest_version(stable=False):
     try:
-        if not str(VERSION[2]).isdigit():
+        if not stable and not str(VERSION[2]).isdigit():
             try:
                 return get_develop_latest_version()
             except:  # pylint: disable=bare-except
