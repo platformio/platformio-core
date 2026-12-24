@@ -24,6 +24,7 @@ import shutil
 
 import pytest
 
+from platformio import fs
 from platformio.check.cli import cli as cmd_check
 from platformio.commands.ci import cli as cmd_ci
 from platformio.package.commands.install import package_install_cmd
@@ -108,7 +109,7 @@ int main() {
     validate_cliresult(result)
     # the toolchain's own defines were extracted
     assert "__AVR_ATmega328P__" in result.output
-    assert "pio pkg dir/framework-arduino-avr" in result.output
+    assert "pio pkg dir/framework-arduino-avr" in fs.to_unix_path(result.output)
     assert "[low:style]" in result.output or "[medium:warning]" in result.output
 
     result = clirunner.invoke(cmd_check, args + ["--skip-packages"])
