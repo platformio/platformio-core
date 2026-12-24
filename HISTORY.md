@@ -50,8 +50,10 @@ PlatformIO Core 6.3 moves PlatformIO Account to sign-in in a web browser, introd
 
 #### Command Line and Installation
 
+- Added the [--stable](https://docs.piolabs.com/reference/cli/pio-upgrade#cmdoption-pio-upgrade-stable) option to `pio upgrade` to return from a development version to the latest stable release
 - Improved [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade) to upgrade PlatformIO Core and its Python dependencies in one step, so a dependency conflict stops the upgrade instead of leaving PlatformIO Core with outdated dependencies
 - Showed a clear error with the command to install `zeroconf` by hand when [pio device list --mdns](https://docs.piolabs.com/reference/cli/pio-device/list#cmdoption-pio-device-list-mdns) cannot install it
+- Fixed [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade) modifying a Homebrew installation with pip; it now shows the `brew` command to use
 - Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
 - Fixed a lost login and settings when several PlatformIO processes (such as those started by an IDE) read and write the PlatformIO state at the same time
 - Fixed an empty error message when the PlatformIO API could not be reached; it now names the cause and the host
