@@ -122,8 +122,7 @@ def test_api_all_endpoints_fail(monkeypatch):
     assert isinstance(exc_info.value.__cause__, requests.exceptions.ConnectionError)
 
 
-@pytest.mark.registry
-def test_api_cache(monkeypatch, isolated_pio_core):
+def test_api_cache(monkeypatch, fake_registry):
     regclient = RegistryClient()
     api_kwargs = {"method": "get", "path": "/v3/search", "x_cache_valid": "10s"}
     result = regclient.fetch_json_data(**api_kwargs)

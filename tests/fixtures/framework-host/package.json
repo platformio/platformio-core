@@ -1,0 +1,5 @@
+{
+  "name": "framework-host",
+  "version": "1.0.0",
+  "description": "The least of Arduino that a sketch needs to build and run on the host"
+}

@@ -16,35 +16,51 @@
 
 from time import time
 
-from platformio import app, maintenance
+import pytest
+
+from platformio import __version__, app, maintenance
 from platformio.__main__ import cli as cli_pio
 from platformio.commands import upgrade as cmd_upgrade
+from platformio.util import strip_ansi_codes
 
 
-def test_check_pio_upgrade(clirunner, isolated_pio_core, validate_cliresult):
-    def _patch_pio_version(version):
-        maintenance.__version__ = version
-        cmd_upgrade.VERSION = version.split(".", 3)
-
+@pytest.mark.parametrize(
+    "current,latest",
+    [("3.0.0-a1", "99.0.0a1"), ("2.11.0", "98.0.0")],
+    ids=["development", "stable"],
+)
+def test_check_pio_upgrade(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    clirunner, fake_registry, validate_cliresult, monkeypatch, current, latest
+):
+    monkeypatch.setattr(maintenance, "__version__", current)
+    monkeypatch.setattr(cmd_upgrade, "VERSION", current.split(".", 3))
     interval = int(app.get_setting("check_platformio_interval")) * 3600 * 24
-    last_check = {"platformio_upgrade": time() - interval - 1}
-    origin_version = maintenance.__version__
-
-    # check development version
-    _patch_pio_version("3.0.0-a1")
-    app.set_state_item("last_check", last_check)
+    app.set_state_item("last_check", {"platformio_upgrade": time() - interval - 1})
     result = clirunner.invoke(cli_pio, ["platform", "list"])
     validate_cliresult(result)
-    assert "There is a new version" in result.output
+    assert "There is a new version %s" % latest in strip_ansi_codes(result.output)
     assert "Please upgrade" in result.output
 
-    # check stable version
-    _patch_pio_version("2.11.0")
-    app.set_state_item("last_check", last_check)
+
+def test_after_upgrade(clirunner, fake_registry, validate_cliresult):
+    app.set_state_item("last_version", "6.1.0")
+    app.set_state_item("telemetry", {"old": True})
+    app.delete_state_item("created_at")
     result = clirunner.invoke(cli_pio, ["platform", "list"])
     validate_cliresult(result)
-    assert "There is a new version" in result.output
-    assert "Please upgrade" in result.output
+    assert "has been successfully upgraded to %s" % __version__ in result.output
+    assert app.get_state_item("last_version") == __version__
+    # the state is migrated
+    assert app.get_state_item("telemetry") is None
+    assert app.get_state_item("created_at")
+    # once
+    result = clirunner.invoke(cli_pio, ["platform", "list"])
+    assert "upgraded" not in result.output
 
-    # restore original version
-    _patch_pio_version(origin_version)
+
+def test_older_core_after_newer(clirunner, fake_registry, validate_cliresult):
+    app.set_state_item("last_version", "99.0.0")
+    result = clirunner.invoke(cli_pio, ["platform", "list"])
+    validate_cliresult(result)
+    assert "Obsolete PIO Core v%s is used" % __version__ in result.output
+    assert app.get_state_item("last_version") == "99.0.0"

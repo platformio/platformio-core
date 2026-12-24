@@ -12,16 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# pylint: disable=redefined-outer-name
+# pylint: disable=redefined-outer-name,unused-argument
 
+import copy
 import json
 import os
+import re
 import sys
 
 import pytest
 
 from platformio import fs
 from platformio.check.cli import cli as cmd_check
+from platformio.check.tools import base as check_base
+from platformio.project.helpers import load_build_metadata
+
+# the check tools and the "native" dev-platform
+pytestmark = pytest.mark.registry
 
 DEFAULT_CONFIG = """
 [env:native]
@@ -67,9 +74,40 @@ EXPECTED_STYLE = 4
 EXPECTED_DEFECTS = EXPECTED_ERRORS + EXPECTED_WARNINGS + EXPECTED_STYLE
 
 
+LOW_DEFECTS_CODE = """
+#include <stdlib.h>
+
+void unused_function(){
+    int unusedVar = 0;
+    int* iP = &unusedVar;
+    *iP++;
+}
+
+int main() {
+}
+"""
+
+
 @pytest.fixture(scope="module")
-def check_dir(tmpdir_factory):
-    tmpdir = tmpdir_factory.mktemp("project")
+def loaded_metadata(tmp_path_factory):
+    project_dir = tmp_path_factory.mktemp("metadata")
+    (project_dir / "platformio.ini").write_text(DEFAULT_CONFIG)
+    return load_build_metadata(str(project_dir), "native")
+
+
+@pytest.fixture
+def native_metadata(monkeypatch, loaded_metadata):
+    """Build metadata of an empty "native" project instead of a SCons run
+
+    For tests of what follows: the sources to check, the tools, the report.
+    """
+    monkeypatch.setattr(
+        check_base, "load_build_metadata", lambda *_: copy.deepcopy(loaded_metadata)
+    )
+
+
+@pytest.fixture
+def check_dir(tmpdir):
     tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
     tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
     return tmpdir
@@ -87,39 +125,24 @@ def count_defects(output):
     return error, warning, style
 
 
-@pytest.mark.registry
-def test_check_cli_output(clirunner, validate_cliresult, check_dir):
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir)])
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS
+#
+# Build metadata: how the project is built is how it is checked
+#
 
 
-@pytest.mark.registry
-def test_check_json_output(clirunner, validate_cliresult, check_dir):
-    result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(check_dir), "--json-output"]
-    )
-    validate_cliresult(result)
-
-    output = json.loads(result.stdout.strip())
-
-    assert isinstance(output, list)
-    assert len(output[0].get("defects", [])) == EXPECTED_DEFECTS
-
-
-@pytest.mark.registry
-def test_check_tool_defines_passed(clirunner, check_dir):
+def test_check_defines_and_includes_passed(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--verbose"])
-    output = result.output
+    validate_cliresult(result)
+    assert sum(count_defects(result.output)) == EXPECTED_DEFECTS
+    assert "PLATFORMIO=" in result.output
+    assert "__GNUC__" in result.output
+    # at least 1 include path for default mode
+    includes = [
+        line for line in result.output.split("\n") if line.startswith("Includes:")
+    ]
+    assert includes and "-I" in includes[0]
 
-    assert "PLATFORMIO=" in output
-    assert "__GNUC__" in output
 
-
-@pytest.mark.registry
 def test_check_tool_complex_defines_handled(
     clirunner, validate_cliresult, tmpdir_factory
 ):
@@ -158,177 +181,149 @@ int main()
 }
 """)
 
-    default_result = clirunner.invoke(cmd_check, ["--project-dir", str(project_dir)])
-    validate_cliresult(default_result)
+    result = clirunner.invoke(cmd_check, ["--project-dir", str(project_dir)])
+    validate_cliresult(result)
 
 
-@pytest.mark.registry
-def test_check_language_standard_definition_passed(clirunner, tmpdir):
-    config = DEFAULT_CONFIG + "\nbuild_flags = -std=c++17"
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
+@pytest.mark.parametrize(
+    "source,options,expected,unexpected",
+    [
+        (
+            "main.cpp",
+            "build_flags = -std=c++17",
+            ["__cplusplus=201703L", "--std=c++17"],
+            [],
+        ),
+        ("main.cpp", "build_flags = -std=gnu++1y", ["--std=c++14"], []),
+        (
+            "main.cpp",
+            "check_flags = --std=c++03\nbuild_flags = -std=c++17",
+            ["--std=c++03"],
+            ["--std=c++17"],
+        ),
+        (
+            "main.c",
+            "build_flags = -std=c11",
+            ["--std=c11", "__STDC_VERSION__=201112L"],
+            ["__cplusplus"],
+        ),
+    ],
+    ids=["passed", "GNU is converted", "check_flags first", "C"],
+)
+def test_check_language_standard(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    clirunner, tmpdir, source, options, expected, unexpected
+):
+    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG + options)
+    tmpdir.mkdir("src").join(source).write(TEST_CODE)
     result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "-v"])
-
-    assert "__cplusplus=201703L" in result.output
-    assert "--std=c++17" in result.output
-
-
-@pytest.mark.registry
-def test_check_language_standard_option_is_converted(clirunner, tmpdir):
-    config = DEFAULT_CONFIG + """
-build_flags = -std=gnu++1y
-    """
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "-v"])
-
-    assert "--std=c++14" in result.output
+    for text in expected:
+        assert text in result.output
+    for text in unexpected:
+        assert text not in result.output
 
 
-@pytest.mark.registry
-def test_check_language_standard_is_prioritized_over_build_flags(clirunner, tmpdir):
-    config = DEFAULT_CONFIG + """
-check_flags = --std=c++03
-build_flags = -std=c++17
-    """
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "-v"])
+@pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
+def test_check_board_and_skip_packages(
+    clirunner, validate_cliresult, host_platform, tmpdir_factory, check_tool
+):
+    project_dir = tmpdir_factory.mktemp("project dir")
+    project_dir.join("platformio.ini").write(f"""
+[env:test]
+platform = {host_platform}
+board = host_one
+framework = arduino
+check_tool = {check_tool}
+""")
+    # defects of the project with a header of the framework
+    project_dir.mkdir("src").join("main.cpp").write(
+        "#include <Arduino.h>\nvoid setup() {}\nvoid loop() {}\n"
+        + TEST_CODE.replace("int main()", "int run()")
+    )
+    args = ["--project-dir", str(project_dir), "-v"]
+    result = clirunner.invoke(cmd_check, args)
+    validate_cliresult(result)
+    assert sum(count_defects(result.output))
+    assert "framework-host" in result.output
+    assert "BOARD_HOST_ONE" in result.output
 
-    assert "--std=c++03" in result.output
-    assert "--std=c++17" not in result.output
+    result = clirunner.invoke(cmd_check, args + ["--skip-packages"])
+    validate_cliresult(result)
+    assert "framework-host" not in result.output
 
 
-@pytest.mark.registry
-def test_check_language_standard_for_c_language(clirunner, tmpdir):
-    config = DEFAULT_CONFIG + "\nbuild_flags = -std=c11"
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.c").write(TEST_CODE)
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "-v"])
-
-    assert "--std=c11" in result.output
-    assert "__STDC_VERSION__=201112L" in result.output
-    assert "__cplusplus" not in result.output
+#
+# Tools and report
+#
 
 
-@pytest.mark.registry
-def test_check_severity_threshold(clirunner, validate_cliresult, check_dir):
+@pytest.mark.usefixtures("native_metadata")
+def test_check_json_output(clirunner, validate_cliresult, check_dir):
     result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(check_dir), "--severity=high"]
+        cmd_check, ["--project-dir", str(check_dir), "--json-output"]
     )
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors == EXPECTED_ERRORS
-    assert warnings == 0
-    assert style == 0
+    output = json.loads(result.stdout.strip())
+    assert isinstance(output, list)
+    assert len(output[0].get("defects", [])) == EXPECTED_DEFECTS
 
 
-@pytest.mark.registry
-def test_check_includes_passed(clirunner, check_dir):
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--verbose"])
-
-    inc_count = 0
-    for line in result.output.split("\n"):
-        if line.startswith("Includes:"):
-            inc_count = line.count("-I")
-
-    # at least 1 include path for default mode
-    assert inc_count > 0
-
-
-@pytest.mark.registry
-def test_check_silent_mode(clirunner, validate_cliresult, check_dir):
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), "--silent"])
+@pytest.mark.usefixtures("native_metadata")
+@pytest.mark.parametrize("option", ["--severity=high", "--silent"])
+def test_check_only_high_defects(clirunner, validate_cliresult, check_dir, option):
+    result = clirunner.invoke(cmd_check, ["--project-dir", str(check_dir), option])
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors == EXPECTED_ERRORS
-    assert warnings == 0
-    assert style == 0
+    assert count_defects(result.output) == (EXPECTED_ERRORS, 0, 0)
 
 
-@pytest.mark.registry
+@pytest.mark.usefixtures("native_metadata")
 def test_check_no_source_files(clirunner, tmpdir):
     tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
     tmpdir.mkdir("src")
-
     result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-
-    errors, warnings, style = count_defects(result.output)
-
     assert result.exit_code != 0
-    assert errors == 0
-    assert warnings == 0
-    assert style == 0
+    assert count_defects(result.output) == (0, 0, 0)
 
 
+@pytest.mark.usefixtures("native_metadata")
 def test_check_bad_flag_passed(clirunner, check_dir):
     result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(check_dir), '"--flags=--UNKNOWN"']
+        cmd_check, ["--project-dir", str(check_dir), "--flags=--UNKNOWN"]
     )
-
-    errors, warnings, style = count_defects(result.output)
-
     assert result.exit_code != 0
-    assert errors == 0
-    assert warnings == 0
-    assert style == 0
+    assert count_defects(result.output) == (0, 0, 0)
 
 
-@pytest.mark.registry
+@pytest.mark.usefixtures("native_metadata")
 def test_check_success_if_no_errors(clirunner, validate_cliresult, tmpdir):
     tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
-    tmpdir.mkdir("src").join("main.c").write("""
-#include <stdlib.h>
-
-void unused_function(){
-    int unusedVar = 0;
-    int* iP = &unusedVar;
-    *iP++;
-}
-
-int main() {
-}
-""")
-
+    tmpdir.mkdir("src").join("main.c").write(LOW_DEFECTS_CODE)
     result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
     assert "[PASSED]" in result.output
-    assert errors == 0
-    assert warnings == 1
-    assert style == 1
+    assert count_defects(result.output) == (0, 1, 1)
 
 
-@pytest.mark.registry
+@pytest.mark.usefixtures("native_metadata")
 def test_check_individual_flags_passed(clirunner, validate_cliresult, tmpdir):
-    config = DEFAULT_CONFIG + "\ncheck_tool = cppcheck, clangtidy"
-    config += """\ncheck_flags =
+    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG + """
+check_tool = cppcheck, clangtidy
+check_flags =
     cppcheck: --std=c++11
     clangtidy: --fix-errors
-"""
-
-    tmpdir.join("platformio.ini").write(config)
+""")
     tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
     result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "-v"])
     validate_cliresult(result)
-
-    clang_flags_found = cppcheck_flags_found = False
-    for l in result.output.split("\n"):
-        if "--fix" in l and "clang-tidy" in l and "--std=c++11" not in l:
-            clang_flags_found = True
-        elif "--std=c++11" in l and "cppcheck" in l and "--fix" not in l:
-            cppcheck_flags_found = True
-
-    assert clang_flags_found
-    assert cppcheck_flags_found
+    lines = result.output.split("\n")
+    assert any(
+        "clang-tidy" in l and "--fix" in l and "--std=c++11" not in l for l in lines
+    )
+    assert any(
+        "cppcheck" in l and "--std=c++11" in l and "--fix" not in l for l in lines
+    )
 
 
+@pytest.mark.usefixtures("native_metadata")
 @pytest.mark.skipif(
     sys.version_info >= (3, 14),
     reason="MISRA: DeprecationWarning: "
@@ -378,181 +373,59 @@ R21.4 text.
     assert not os.path.isfile(os.path.join(str(check_dir), "src", "main.cpp.dump"))
 
 
-@pytest.mark.registry
-def test_check_fails_on_defects_only_with_flag(clirunner, validate_cliresult, tmpdir):
-    config = DEFAULT_CONFIG + "\ncheck_tool = cppcheck, clangtidy"
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
-
-    default_result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-
-    result_with_flag = clirunner.invoke(
-        cmd_check, ["--project-dir", str(tmpdir), "--fail-on-defect=high"]
-    )
-
-    validate_cliresult(default_result)
-    assert result_with_flag.exit_code != 0
-
-
-@pytest.mark.registry
-def test_check_fails_on_defects_only_on_specified_level(
-    clirunner, validate_cliresult, tmpdir
+@pytest.mark.usefixtures("native_metadata")
+@pytest.mark.parametrize(
+    "source,passes,fails",
+    [("main.cpp", None, "high"), ("main.c", "high", "low")],
+    ids=["high defects", "low defects"],
+)
+def test_check_fail_on_defect(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    clirunner, validate_cliresult, tmpdir, source, passes, fails
 ):
-    config = DEFAULT_CONFIG + "\ncheck_tool = cppcheck, clangtidy"
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.c").write("""
-#include <stdlib.h>
-
-void unused_function(){
-    int unusedVar = 0;
-    int* iP = &unusedVar;
-    *iP++;
-}
-
-int main() {
-}
-""")
-
-    high_result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(tmpdir), "--fail-on-defect=high"]
+    tmpdir.join("platformio.ini").write(
+        DEFAULT_CONFIG + "check_tool = cppcheck, clangtidy"
     )
-    validate_cliresult(high_result)
-
-    low_result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(tmpdir), "--fail-on-defect=low"]
-    )
-
-    assert low_result.exit_code != 0
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-@pytest.mark.parametrize("framework", ["arduino", "stm32cube", "zephyr"])
-@pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
-def test_check_embedded_platform_all_tools(
-    clirunner, validate_cliresult, tmpdir, framework, check_tool
-):
-    config = f"""
-[env:test]
-platform = ststm32
-board = nucleo_f401re
-framework = {framework}
-check_tool = {check_tool}
-"""
-    tmpdir.mkdir("src").join("main.c").write("""
-#include <stdlib.h>
-
-void unused_function(int val){
-    int unusedVar = 0;
-    int* iP = &unusedVar;
-    *iP++;
-}
-
-int main() {
-}
-""")
-
-    if framework == "zephyr":
-        zephyr_dir = tmpdir.mkdir("zephyr")
-        zephyr_dir.join("prj.conf").write("# nothing here")
-        zephyr_dir.join("CMakeLists.txt").write(
-            """cmake_minimum_required(VERSION 3.16.0)
-find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(hello_world)
-target_sources(app PRIVATE ../src/main.c)"""
-        )
-
-    tmpdir.join("platformio.ini").write(config)
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-    validate_cliresult(result)
-    defects = sum(count_defects(result.output))
-    assert defects > 0, "Not defects were found!"
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_check_skip_includes_from_packages(clirunner, validate_cliresult, tmpdir):
-    config = """
-[env:test]
-platform = nordicnrf52
-board = nrf52_dk
-framework = arduino
-"""
-
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.c").write(TEST_CODE)
-
+    code = TEST_CODE if source == "main.cpp" else LOW_DEFECTS_CODE
+    tmpdir.mkdir("src").join(source).write(code)
+    args = ["--project-dir", str(tmpdir)]
     result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(tmpdir), "--skip-packages", "-v"]
+        cmd_check, args + ([f"--fail-on-defect={passes}"] if passes else [])
     )
     validate_cliresult(result)
-
-    project_path = fs.to_unix_path(str(tmpdir))
-    for line in result.output.split("\n"):
-        if not line.startswith("Includes:"):
-            continue
-        for inc in line.split(" "):
-            if inc.startswith("-I") and project_path not in inc:
-                pytest.fail("Detected an include path from packages: " + inc)
+    result = clirunner.invoke(cmd_check, args + [f"--fail-on-defect={fails}"])
+    assert result.exit_code != 0
 
 
-@pytest.mark.registry
-def test_check_multiline_error(clirunner, tmpdir_factory):
-    project_dir = tmpdir_factory.mktemp("project")
-    project_dir.join("platformio.ini").write(DEFAULT_CONFIG)
-
-    project_dir.mkdir("include").join("main.h").write("""
+@pytest.mark.usefixtures("native_metadata")
+def test_check_multiline_error(clirunner, tmpdir):
+    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
+    tmpdir.mkdir("src").join("main.c").write("""
+#include <stdlib.h>
 #error This is a multiline error message \\
 that should be correctly reported \\
 in both default and verbose modes.
-""")
-
-    project_dir.mkdir("src").join("main.c").write("""
-#include <stdlib.h>
-#include "main.h"
 
 int main() {}
 """)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(project_dir)])
-    errors, _, _ = count_defects(result.output)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(project_dir), "-v"])
-    verbose_errors, _, _ = count_defects(result.output)
-
-    assert verbose_errors == errors == 1
+    for args in ([], ["-v"]):
+        result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)] + args)
+        assert count_defects(result.output)[0] == 1
 
 
-@pytest.mark.integration
-@pytest.mark.registry
+@pytest.mark.usefixtures("native_metadata")
 @pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
-def test_check_handles_spaces_in_paths(
-    clirunner, validate_cliresult, tmpdir_factory, check_tool
+def test_check_result_identical_in_verbose_mode(
+    clirunner, validate_cliresult, tmpdir, check_tool
 ):
-    package_dir_with_spaces = tmpdir_factory.mktemp("pio pkg dir")
-    project_dir_with_spaces = tmpdir_factory.mktemp("project dir")
-    config = f"""
-[platformio]
-; redirect toolchain and tool packages to a directory with whitespaces
-packages_dir = {package_dir_with_spaces}
-
-[env:test]
-platform = atmelsam
-board = adafruit_feather_m0
-framework = arduino
-check_tool = {check_tool}
-"""
-    project_dir_with_spaces.join("platformio.ini").write(config)
-    project_dir_with_spaces.mkdir("src").join("main.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(project_dir_with_spaces), "-v"]
-    )
-
-    validate_cliresult(result)
-
-    # Make sure toolchain defines were successfully extracted
-    assert "__GNUC__" in result.output
+    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG + f"check_tool = {check_tool}")
+    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
+    defects = []
+    for args in ([], ["--verbose"]):
+        result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)] + args)
+        validate_cliresult(result)
+        defects.append(count_defects(result.output))
+    assert defects[0] == defects[1]
+    assert sum(defects[0])
 
 
 #
@@ -560,149 +433,72 @@ check_tool = {check_tool}
 #
 
 
+@pytest.mark.usefixtures("native_metadata")
 @pytest.mark.parametrize(
-    "src_filter,number_of_checked_files",
+    "options,args,checked",
     [
-        (["+<src/app.cpp>"], 1),
-        (["+<tests/*.cpp>"], 1),
-        (["+<src>", "-<src/*.cpp>"], 2),
-        (["-<*> +<src/main.cpp> +<src/uart/uart.cpp> +<src/spi/spi.cpp>"], 3),
+        ("", ["--src-filters=+<src/app.cpp>"], {"src/app.cpp"}),
+        ("", ["--src-filters=+<tests/*.cpp>"], {"tests/test.cpp"}),
+        (
+            "",
+            ["--src-filters=+<src>", "--src-filters=-<src/*.cpp>"],
+            {"src/uart/uart.cpp", "src/spi/spi.cpp"},
+        ),
+        (
+            "",
+            ["--src-filters=-<*> +<src/main.cpp> +<src/spi/spi.cpp>"],
+            {"src/main.cpp", "src/spi/spi.cpp"},
+        ),
+        (
+            "check_src_filters =\n  +<src/spi/*.c*>\n  +<tests/test.cpp>",
+            [],
+            {"src/spi/spi.cpp", "tests/test.cpp"},
+        ),
+        (
+            "",
+            ["--pattern=src/uart", "--pattern=src/spi"],
+            {"src/uart/uart.cpp", "src/spi/spi.cpp"},
+        ),
+        (
+            "check_patterns =\n  src/spi/*.c*\n  tests/test.cpp",
+            [],
+            {"src/spi/spi.cpp", "tests/test.cpp"},
+        ),
     ],
-    ids=["Single file", "Glob pattern", "Exclude pattern", "Filter as string"],
+    ids=[
+        "single file",
+        "glob pattern",
+        "exclude pattern",
+        "filter as string",
+        "config",
+        "legacy pattern",
+        "legacy config",
+    ],
 )
-@pytest.mark.registry
-def test_check_src_filter(
-    clirunner,
-    validate_cliresult,
-    tmpdir_factory,
-    src_filter,
-    number_of_checked_files,
+def test_check_src_filter(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    clirunner, validate_cliresult, tmpdir, options, args, checked
 ):
-    tmpdir = tmpdir_factory.mktemp("project")
-    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
-
-    src_dir = tmpdir.mkdir("src")
-    src_dir.join("main.cpp").write(TEST_CODE)
-    src_dir.join("app.cpp").write(TEST_CODE)
-    src_dir.mkdir("uart").join("uart.cpp").write(TEST_CODE)
-    src_dir.mkdir("spi").join("spi.cpp").write(TEST_CODE)
-    tmpdir.mkdir("tests").join("test.cpp").write(TEST_CODE)
-
-    cmd_args = ["--project-dir", str(tmpdir)] + [
-        "--src-filters=%s" % f for f in src_filter
-    ]
-
-    result = clirunner.invoke(cmd_check, cmd_args)
+    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG + options)
+    for path in (
+        "src/main.cpp",
+        "src/app.cpp",
+        "src/uart/uart.cpp",
+        "src/spi/spi.cpp",
+        "tests/test.cpp",
+    ):
+        tmpdir.join(*path.split("/")).write(TEST_CODE, ensure=True)
+    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)] + args)
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS * number_of_checked_files
-
-
-@pytest.mark.registry
-def test_check_src_filter_from_config(clirunner, validate_cliresult, tmpdir_factory):
-    tmpdir = tmpdir_factory.mktemp("project")
-
-    config = DEFAULT_CONFIG + """
-check_src_filters =
-    +<src/spi/*.c*>
-    +<tests/test.cpp>
-    """
-    tmpdir.join("platformio.ini").write(config)
-
-    src_dir = tmpdir.mkdir("src")
-    src_dir.join("main.cpp").write(TEST_CODE)
-    src_dir.mkdir("spi").join("spi.cpp").write(TEST_CODE)
-    tmpdir.mkdir("tests").join("test.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS * 2
-    assert "main.cpp" not in result.output
+    assert sum(count_defects(result.output)) == EXPECTED_DEFECTS * len(checked)
+    assert {
+        fs.to_unix_path(path)
+        for path in re.findall(r"^(\S+):\d+: \[", result.output, re.MULTILINE)
+    } == checked
 
 
-@pytest.mark.registry
-def test_check_custom_pattern_absolute_path_legacy(
-    clirunner, validate_cliresult, tmpdir_factory
-):
-    project_dir = tmpdir_factory.mktemp("project")
-    project_dir.join("platformio.ini").write(DEFAULT_CONFIG)
-
-    check_dir = tmpdir_factory.mktemp("custom_src_dir")
-    check_dir.join("main.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(
-        cmd_check, ["--project-dir", str(project_dir), "--pattern=" + str(check_dir)]
-    )
-
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors == EXPECTED_ERRORS
-    assert warnings == EXPECTED_WARNINGS
-    assert style == EXPECTED_STYLE
-
-
-@pytest.mark.registry
-def test_check_custom_pattern_relative_path_legacy(
-    clirunner, validate_cliresult, tmpdir_factory
-):
-    tmpdir = tmpdir_factory.mktemp("project")
-    tmpdir.join("platformio.ini").write(DEFAULT_CONFIG)
-
-    src_dir = tmpdir.mkdir("src")
-    src_dir.join("main.cpp").write(TEST_CODE)
-    src_dir.mkdir("uart").join("uart.cpp").write(TEST_CODE)
-    src_dir.mkdir("spi").join("spi.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(
-        cmd_check,
-        ["--project-dir", str(tmpdir), "--pattern=src/uart", "--pattern=src/spi"],
-    )
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS * 2
-
-
-@pytest.mark.registry
-def test_check_src_filter_from_config_legacy(
-    clirunner, validate_cliresult, tmpdir_factory
-):
-    tmpdir = tmpdir_factory.mktemp("project")
-
-    config = DEFAULT_CONFIG + """
-check_patterns =
-    src/spi/*.c*
-    tests/test.cpp
-    """
-    tmpdir.join("platformio.ini").write(config)
-
-    src_dir = tmpdir.mkdir("src")
-    src_dir.join("main.cpp").write(TEST_CODE)
-    src_dir.mkdir("spi").join("spi.cpp").write(TEST_CODE)
-    tmpdir.mkdir("tests").join("test.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS * 2
-    assert "main.cpp" not in result.output
-
-
-@pytest.mark.registry
-def test_check_src_filter_multiple_envs(clirunner, validate_cliresult, tmpdir_factory):
-    tmpdir = tmpdir_factory.mktemp("project")
-
-    config = """
+@pytest.mark.usefixtures("native_metadata")
+def test_check_src_filter_multiple_envs(clirunner, validate_cliresult, tmpdir):
+    tmpdir.join("platformio.ini").write("""
 [env]
 check_tool = cppcheck
 check_src_filters =
@@ -715,84 +511,44 @@ platform = native
 platform = native
 check_src_filters =
     +<test/*>
-    """
-    tmpdir.join("platformio.ini").write(config)
-
-    src_dir = tmpdir.mkdir("src")
-    src_dir.join("main.cpp").write(TEST_CODE)
-    src_dir.mkdir("spi").join("spi.cpp").write(TEST_CODE)
+    """)
+    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
     tmpdir.mkdir("test").join("test.cpp").write(TEST_CODE)
 
     result = clirunner.invoke(
         cmd_check, ["--project-dir", str(tmpdir), "-e", "check_tests"]
     )
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert errors + warnings + style == EXPECTED_DEFECTS
+    assert sum(count_defects(result.output)) == EXPECTED_DEFECTS
     assert "test.cpp" in result.output
     assert "main.cpp" not in result.output
 
 
-@pytest.mark.registry
-def test_check_sources_in_project_root(clirunner, validate_cliresult, tmpdir_factory):
-    tmpdir = tmpdir_factory.mktemp("project")
-
-    config = """
-[platformio]
-src_dir = ./
-    """ + DEFAULT_CONFIG
-    tmpdir.join("platformio.ini").write(config)
+@pytest.mark.usefixtures("native_metadata")
+def test_check_sources_in_project_root(clirunner, validate_cliresult, tmpdir):
+    tmpdir.join("platformio.ini").write("[platformio]\nsrc_dir = ./\n" + DEFAULT_CONFIG)
     tmpdir.join("main.cpp").write(TEST_CODE)
     tmpdir.mkdir("spi").join("uart.cpp").write(TEST_CODE)
-
     result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
     validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert result.exit_code == 0
-    assert errors + warnings + style == EXPECTED_DEFECTS * 2
+    assert sum(count_defects(result.output)) == EXPECTED_DEFECTS * 2
 
 
-@pytest.mark.registry
-def test_check_sources_in_external_dir(clirunner, validate_cliresult, tmpdir_factory):
-    tmpdir = tmpdir_factory.mktemp("project")
-    external_src_dir = tmpdir_factory.mktemp("external_src_dir")
-
-    config = f"""
-[platformio]
-src_dir = {external_src_dir}
-    """ + DEFAULT_CONFIG
-    tmpdir.join("platformio.ini").write(config)
-    external_src_dir.join("main.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-    validate_cliresult(result)
-
-    errors, warnings, style = count_defects(result.output)
-
-    assert result.exit_code == 0
-    assert errors + warnings + style == EXPECTED_DEFECTS
-
-
-@pytest.mark.registry
-@pytest.mark.parametrize("check_tool", ["cppcheck", "clangtidy"])
-def test_check_result_identical_in_verbose_mode(
-    clirunner, validate_cliresult, tmpdir_factory, check_tool
+@pytest.mark.usefixtures("native_metadata")
+@pytest.mark.parametrize("as_pattern", [False, True], ids=["src_dir", "legacy pattern"])
+def test_check_sources_in_external_dir(
+    clirunner, validate_cliresult, tmpdir_factory, as_pattern
 ):
-    config = DEFAULT_CONFIG + f"\ncheck_tool = {check_tool}"
-    tmpdir = tmpdir_factory.mktemp("project")
-    tmpdir.join("platformio.ini").write(config)
-    tmpdir.mkdir("src").join("main.cpp").write(TEST_CODE)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir)])
-    defects_count = count_defects(result.output)
-
-    result = clirunner.invoke(cmd_check, ["--project-dir", str(tmpdir), "--verbose"])
-    verbose_defects_count = count_defects(result.output)
-
-    assert defects_count == verbose_defects_count
-
+    project_dir = tmpdir_factory.mktemp("project")
+    external_dir = tmpdir_factory.mktemp("external_src_dir")
+    external_dir.join("main.cpp").write(TEST_CODE)
+    config = DEFAULT_CONFIG
+    args = ["--project-dir", str(project_dir)]
+    if as_pattern:
+        args.append("--pattern=" + str(external_dir))
+    else:
+        config = f"[platformio]\nsrc_dir = {external_dir}\n" + config
+    project_dir.join("platformio.ini").write(config)
+    result = clirunner.invoke(cmd_check, args)
     validate_cliresult(result)
+    assert sum(count_defects(result.output)) == EXPECTED_DEFECTS

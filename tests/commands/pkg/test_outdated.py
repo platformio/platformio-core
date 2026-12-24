@@ -16,13 +16,8 @@
 
 import re
 
-import pytest
-
 from platformio.package.commands.install import package_install_cmd
 from platformio.package.commands.outdated import package_outdated_cmd
-
-pytestmark = pytest.mark.registry
-
 
 PROJECT_OUTDATED_CONFIG_TPL = """
 [env:devkit]
@@ -41,8 +36,7 @@ lib_deps = milesburton/DallasTemperature@^3.9.0
 """
 
 
-@pytest.mark.integration
-def test_project(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
+def test_project(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "platformio.ini").write_text(PROJECT_OUTDATED_CONFIG_TPL)

@@ -1,0 +1,15 @@
+{
+  "name": "Host Two",
+  "vendor": "PlatformIO",
+  "url": "https://platformio.org",
+  "frameworks": ["arduino"],
+  "build": {
+    "extra_flags": "-DBOARD_HOST_TWO",
+    "f_cpu": "1000000L",
+    "mcu": "host"
+  },
+  "upload": {
+    "maximum_ram_size": 1048576,
+    "maximum_size": 1048576
+  }
+}
