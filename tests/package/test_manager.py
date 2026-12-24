@@ -14,6 +14,7 @@
 
 # pylint: disable=unused-argument
 
+import hashlib
 import logging
 import os
 import time
@@ -21,7 +22,6 @@ from pathlib import Path
 from random import random
 
 import pytest
-import semantic_version
 
 from platformio import fs, util
 from platformio.package.exception import (
@@ -33,14 +33,15 @@ from platformio.package.manager import _registry
 from platformio.package.manager.library import LibraryPackageManager
 from platformio.package.manager.platform import PlatformPackageManager
 from platformio.package.manager.tool import ToolPackageManager
-from platformio.package.meta import PackageSpec
+from platformio.package.meta import PackageCompatibility, PackageSpec
 from platformio.package.pack import PackagePacker
 from platformio.registry.mirror import RegistryDownloadLimitError
 
 
-def test_download(isolated_pio_core):
-    url = "https://github.com/platformio/platformio-core/archive/v4.3.4.zip"
-    checksum = "69d59642cb91e64344f2cdc1d3b98c5cd57679b5f6db7accc7707bd4c5d9664a"
+def test_download(fake_registry):
+    url = "https://example.com/archive.zip"
+    fake_registry.add_file(url, b"content")
+    checksum = hashlib.sha256(b"content").hexdigest()
     lm = LibraryPackageManager()
     lm.set_log_level(logging.ERROR)
     archive_path = lm.download(url, checksum)
@@ -329,36 +330,50 @@ version = 5.2.7
     ]
 
 
-@pytest.mark.registry
-def test_install_from_registry(isolated_pio_core, tmpdir_factory):
+def test_install_from_registry(fake_registry, tmpdir_factory, caplog):
     # Libraries
     lm = LibraryPackageManager(str(tmpdir_factory.mktemp("lib-storage")))
     lm.set_log_level(logging.ERROR)
     # library with dependencies
-    lm.install("AsyncMqttClient-esphome @ 0.8.6")
+    lm.install("AsyncMqttClient @ 0.8.2")
     assert len(lm.get_installed()) == 3
-    pkg = lm.get_package("AsyncTCP-esphome")
-    assert pkg.metadata.spec.owner == "esphome"
+    pkg = lm.get_package("AsyncTCP")
+    assert pkg.metadata.spec.owner == "me-no-dev"
     assert not lm.get_package("non-existing-package")
-    # mbed library
-    assert lm.install("wolfSSL")
-    assert len(lm.get_installed()) == 4
-    # case sensitive author name
-    assert lm.install("DallasTemperature")
+    # name in another case
+    assert lm.install("dallastemperature")
     assert lm.get_package("OneWire").metadata.version.major >= 2
-    assert len(lm.get_installed()) == 6
+    assert len(lm.get_installed()) == 5
+
+    # only dependencies that suit the project
+    lm = LibraryPackageManager(
+        str(tmpdir_factory.mktemp("compatible-storage")),
+        compatibility=PackageCompatibility(platforms=["espressif32"]),
+    )
+    lm.set_log_level(logging.ERROR)
+    lm.install("AsyncMqttClient")
+    assert {pkg.metadata.name for pkg in lm.get_installed()} == {
+        "AsyncMqttClient",
+        "AsyncTCP",
+    }
 
     # test conflicted names
     lm = LibraryPackageManager(str(tmpdir_factory.mktemp("conflicted-storage")))
     lm.set_log_level(logging.ERROR)
-    lm.install("z3t0/IRremote")
-    lm.install("mbed-yuhki50/IRremote")
+    lm.install("paulstoffregen/OneWire")
+    lm.install("someone/OneWire")
     assert len(lm.get_installed()) == 2
+    # without an owner
+    lm = LibraryPackageManager(str(tmpdir_factory.mktemp("ambiguous-storage")))
+    caplog.clear()
+    lm.log.propagate = True
+    lm.install("OneWire")
+    assert "someone/OneWire" in caplog.text
 
     # Tools
     tm = ToolPackageManager(str(tmpdir_factory.mktemp("tool-storage")))
     tm.set_log_level(logging.ERROR)
-    pkg = tm.install("platformio/tool-stlink @ ~1.10400.0")
+    pkg = tm.install("platformio/tool-openocd @ ~2.1100.0")
     manifest = tm.load_manifest(pkg)
     assert tm.is_system_compatible(manifest.get("system"))
     assert util.get_systype() in manifest.get("system", [])
@@ -368,10 +383,12 @@ def test_install_from_registry(isolated_pio_core, tmpdir_factory):
         tm.install("unknown-package-tool @ 9.1.1")
     with pytest.raises(UnknownPackageError):
         tm.install("owner/unknown-package-tool")
+    # no version for this system
+    with pytest.raises(UnknownPackageError):
+        tm.install("platformio/tool-other-system")
 
 
-@pytest.mark.registry
-def test_install_lib_depndencies(isolated_pio_core, tmpdir_factory):
+def test_install_lib_depndencies(fake_registry, tmpdir_factory):
     tmp_dir = tmpdir_factory.mktemp("tmp")
 
     src_dir = tmp_dir.join("lib-with-deps").mkdir()
@@ -389,7 +406,7 @@ def test_install_lib_depndencies(isolated_pio_core, tmpdir_factory):
     },
     {
       "name": "external-repo",
-      "version": "https://github.com/milesburton/Arduino-Temperature-Control-Library.git#4a0ccc1"
+      "version": "https://github.com/milesburton/Arduino-Temperature-Control-Library.git#3.9.0"
     }
   ]
 }
@@ -405,8 +422,32 @@ def test_install_lib_depndencies(isolated_pio_core, tmpdir_factory):
     )
 
 
-@pytest.mark.registry
-def test_install_force(isolated_pio_core, tmpdir_factory):
+def test_install_unknown_dependency(fake_registry, tmp_path, caplog):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "library.json").write_text(
+        '{"name": "Test", "version": "1.0.0", "dependencies": {"owner/unknown": "*"}}'
+    )
+    lm = LibraryPackageManager(str(tmp_path / "storage"))
+    lm.log.propagate = True
+    lm.install("file://%s" % src_dir)
+    assert [pkg.metadata.name for pkg in lm.get_installed()] == ["Test"]
+    assert "Warning! Could not install" in caplog.text
+
+
+def test_git_revision(fake_registry, tmp_path):
+    lm = LibraryPackageManager(str(tmp_path / "storage"))
+    lm.set_log_level(logging.ERROR)
+    url = "https://github.com/gioblu/PJON.git"
+    revision = fake_registry.revisions["gioblu/PJON"]["3.0"]
+    # a commit and a tag have no newer version, though the repository has
+    for tag in (revision, "3.0"):
+        pkg = lm.install("%s#%s" % (url, tag), force=True)
+        assert str(pkg.metadata.version) == "3.0.0+sha." + revision
+        assert not lm.outdated(pkg).is_outdated()
+
+
+def test_install_force(fake_registry, tmpdir_factory):
     lm = LibraryPackageManager(str(tmpdir_factory.mktemp("lib-storage")))
     lm.set_log_level(logging.ERROR)
     # install #64 ArduinoJson
@@ -625,8 +666,7 @@ def test_get_installed(isolated_pio_core, tmpdir_factory):
     assert str(pm.get_package("check-system").metadata.version) == "3.0.0"
 
 
-@pytest.mark.registry
-def test_uninstall(isolated_pio_core, tmpdir_factory):
+def test_uninstall(fake_registry, tmpdir_factory):
     tmp_dir = tmpdir_factory.mktemp("tmp")
     storage_dir = tmpdir_factory.mktemp("storage")
     lm = LibraryPackageManager(str(storage_dir))
@@ -662,26 +702,26 @@ def test_uninstall(isolated_pio_core, tmpdir_factory):
     assert not lm.get_installed()
 
     # test uninstall dependencies
-    assert lm.install("AsyncMqttClient-esphome")
+    assert lm.install("AsyncMqttClient")
     assert len(lm.get_installed()) == 3
-    assert lm.uninstall("AsyncMqttClient-esphome", skip_dependencies=True)
+    assert lm.uninstall("AsyncMqttClient", skip_dependencies=True)
     assert len(lm.get_installed()) == 2
 
     lm = LibraryPackageManager(str(storage_dir))
     lm.set_log_level(logging.ERROR)
-    assert lm.install("AsyncMqttClient-esphome")
-    assert lm.uninstall("AsyncMqttClient-esphome")
+    assert lm.install("AsyncMqttClient")
+    assert lm.uninstall("AsyncMqttClient")
     assert not lm.get_installed()
 
 
-@pytest.mark.registry
-def test_registry(isolated_pio_core):
+def test_registry(fake_registry):
     lm = LibraryPackageManager()
     lm.set_log_level(logging.ERROR)
 
     # reveal ID
     assert lm.reveal_registry_package_id(PackageSpec(id=13)) == 13
     assert lm.reveal_registry_package_id(PackageSpec(name="OneWire")) == 1
+    assert lm.reveal_registry_package_id(PackageSpec("paulstoffregen/OneWire")) == 1
     with pytest.raises(UnknownPackageError):
         lm.reveal_registry_package_id(PackageSpec(name="/non-existing-package/"))
 
@@ -690,9 +730,9 @@ def test_registry(isolated_pio_core):
     assert lm.fetch_registry_package(PackageSpec(name="ArduinoJson"))["id"] == 64
     assert (
         lm.fetch_registry_package(
-            PackageSpec(id=13, owner="adafruit", name="Renamed library")
+            PackageSpec(id=64, owner="bblanchon", name="Renamed library")
         )["name"]
-        == "Adafruit GFX Library"
+        == "ArduinoJson"
     )
     with pytest.raises(UnknownPackageError):
         lm.fetch_registry_package(
@@ -702,31 +742,29 @@ def test_registry(isolated_pio_core):
         lm.fetch_registry_package(PackageSpec(name="/non-existing-package/"))
 
 
-@pytest.mark.registry
-def test_update_with_metadata(isolated_pio_core, tmpdir_factory):
+def test_update_with_metadata(fake_registry, tmpdir_factory):
     storage_dir = tmpdir_factory.mktemp("storage")
     lm = LibraryPackageManager(str(storage_dir))
     lm.set_log_level(logging.ERROR)
 
     # test non SemVer in registry
-    pkg = lm.install("adafruit/Adafruit NeoPixel @ <1.9")
+    pkg = lm.install("knolleary/PubSubClient @ <2.8")
     outdated = lm.outdated(pkg)
-    assert str(outdated.current) == "1.8.7"
-    assert outdated.latest > semantic_version.Version("1.10.0")
+    assert str(outdated.current) == "2.7.0"
+    assert str(outdated.latest) == "2.8.0"
 
     pkg = lm.install("ArduinoJson @ 6.19.4")
     # test latest
     outdated = lm.outdated(pkg)
     assert str(outdated.current) == "6.19.4"
     assert outdated.wanted is None
-    assert outdated.latest > outdated.current
-    assert outdated.latest > semantic_version.Version("5.99.99")
+    assert str(outdated.latest) == "7.4.3"
 
     # test wanted
     outdated = lm.outdated(pkg, PackageSpec("ArduinoJson@~6"))
     assert str(outdated.current) == "6.19.4"
     assert str(outdated.wanted) == "6.21.6"
-    assert outdated.latest > semantic_version.Version("6.16.0")
+    assert str(outdated.latest) == "7.4.3"
 
     # update to the wanted 6.x
     new_pkg = lm.update("ArduinoJson@^6", PackageSpec("ArduinoJson@^6"))
@@ -741,25 +779,29 @@ def test_update_with_metadata(isolated_pio_core, tmpdir_factory):
     assert pkg.metadata.version == outdated.latest
 
 
-@pytest.mark.registry
-def test_update_without_metadata(isolated_pio_core, tmpdir_factory):
+def test_update_without_metadata(fake_registry, tmpdir_factory):
     storage_dir = tmpdir_factory.mktemp("storage")
     storage_dir.join("legacy-package").mkdir().join("library.json").write(
-        '{"name": "AsyncMqttClient-esphome", "version": "0.8"}'
+        '{"name": "AsyncMqttClient", "version": "0.8"}'
     )
     storage_dir.join("legacy-dep").mkdir().join("library.json").write(
-        '{"name": "AsyncTCP-esphome", "version": "1.1.1"}'
+        '{"name": "AsyncTCP", "version": "1.1.0"}'
     )
     lm = LibraryPackageManager(str(storage_dir))
-    pkg = lm.get_package("AsyncMqttClient-esphome")
+    pkg = lm.get_package("AsyncMqttClient")
     outdated = lm.outdated(pkg)
     assert len(lm.get_installed()) == 2
     assert str(pkg.metadata.version) == "0.8.0"
-    assert outdated.latest > semantic_version.Version("0.8.0")
+    assert str(outdated.latest) == "0.9.0"
 
     # update
     lm = LibraryPackageManager(str(storage_dir))
     lm.set_log_level(logging.ERROR)
     new_pkg = lm.update(pkg)
-    assert len(lm.get_installed()) == 4
-    assert new_pkg.metadata.spec.owner == "heman"
+    # the package under its own name, the old dependency and the missing one
+    assert sorted(p.metadata.name for p in lm.get_installed()) == [
+        "AsyncMqttClient",
+        "AsyncTCP",
+        "ESPAsyncTCP",
+    ]
+    assert new_pkg.metadata.spec.owner == "marvinroger"

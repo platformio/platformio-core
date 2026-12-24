@@ -28,9 +28,6 @@ from platformio.package.manager.tool import ToolPackageManager
 from platformio.package.meta import PackageSpec
 from platformio.project.config import ProjectConfig
 
-pytestmark = pytest.mark.registry
-
-
 PROJECT_CONFIG_TPL = """
 [env]
 platform = platformio/atmelavr@^3.4.0
@@ -54,14 +51,15 @@ def pkgs_to_specs(pkgs):
     ]
 
 
-@pytest.mark.integration
 def test_global_packages(
     clirunner,
     validate_cliresult,
-    func_isolated_pio_core,
-    get_pkg_latest_version,
+    fake_registry,
     tmp_path,
 ):
+    revision = fake_registry.revisions[
+        "milesburton/Arduino-Temperature-Control-Library"
+    ]["3.9.0"]
     # libraries
     result = clirunner.invoke(
         package_install_cmd,
@@ -74,7 +72,7 @@ def test_global_packages(
     )
     validate_cliresult(result)
     assert pkgs_to_specs(LibraryPackageManager().get_installed()) == [
-        PackageSpec("DallasTemperature@3.9.0+sha.964939d")
+        PackageSpec("DallasTemperature@3.9.0+sha." + revision)
     ]
     # with dependencies
     result = clirunner.invoke(
@@ -90,8 +88,10 @@ def test_global_packages(
     validate_cliresult(result)
     assert pkgs_to_specs(LibraryPackageManager().get_installed()) == [
         PackageSpec("ArduinoJson@5.13.4"),
-        PackageSpec("DallasTemperature@3.9.0+sha.964939d"),
-        PackageSpec("OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")),
+        PackageSpec("DallasTemperature@3.9.0+sha." + revision),
+        PackageSpec(
+            "OneWire@%s" % fake_registry.latest("library", "paulstoffregen/OneWire")
+        ),
     ]
     # custom storage
     storage_dir = tmp_path / "custom_lib_storage"
@@ -132,9 +132,7 @@ def test_global_packages(
     ]
 
 
-def test_skip_dependencies(
-    clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
-):
+def test_skip_dependencies(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "platformio.ini").write_text(PROJECT_CONFIG_TPL)
@@ -150,49 +148,14 @@ def test_skip_dependencies(
         assert pkgs_to_specs(installed_lib_pkgs) == [
             PackageSpec(
                 "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
+                % fake_registry.latest("library", "milesburton/DallasTemperature")
             ),
             PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
         ]
         assert len(ToolPackageManager().get_installed()) == 1  # SCons
 
 
-@pytest.mark.integration
-def test_baremetal_project(
-    clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
-):
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    (project_dir / "platformio.ini").write_text(PROJECT_CONFIG_TPL)
-    result = clirunner.invoke(
-        package_install_cmd,
-        ["-d", str(project_dir), "-e", "baremetal"],
-    )
-    validate_cliresult(result)
-    with fs.cd(str(project_dir)):
-        installed_lib_pkgs = LibraryPackageManager(
-            os.path.join(ProjectConfig().get("platformio", "libdeps_dir"), "baremetal")
-        ).get_installed()
-        assert pkgs_to_specs(installed_lib_pkgs) == [
-            PackageSpec(
-                "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
-            ),
-            PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
-            PackageSpec(
-                "OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")
-            ),
-        ]
-        assert pkgs_to_specs(ToolPackageManager().get_installed()) == [
-            PackageSpec("tool-scons@%s" % get_core_dependencies()["tool-scons"][1:]),
-            PackageSpec("toolchain-atmelavr@1.70300.191015"),
-        ]
-
-
-@pytest.mark.integration
-def test_project(
-    clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
-):
+def test_project(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "platformio.ini").write_text(PROJECT_CONFIG_TPL)
@@ -203,19 +166,22 @@ def test_project(
     validate_cliresult(result)
     with fs.cd(str(project_dir)):
         config = ProjectConfig()
-        lm = LibraryPackageManager(
-            os.path.join(config.get("platformio", "libdeps_dir"), "devkit")
-        )
-        assert pkgs_to_specs(lm.get_installed()) == [
-            PackageSpec(
-                "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
-            ),
-            PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
-            PackageSpec(
-                "OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")
-            ),
-        ]
+        # "baremetal" has no board or framework
+        for env in ("baremetal", "devkit"):
+            lm = LibraryPackageManager(
+                os.path.join(config.get("platformio", "libdeps_dir"), env)
+            )
+            assert pkgs_to_specs(lm.get_installed()) == [
+                PackageSpec(
+                    "DallasTemperature@%s"
+                    % fake_registry.latest("library", "milesburton/DallasTemperature")
+                ),
+                PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
+                PackageSpec(
+                    "OneWire@%s"
+                    % fake_registry.latest("library", "paulstoffregen/OneWire")
+                ),
+            ]
         assert pkgs_to_specs(ToolPackageManager().get_installed()) == [
             PackageSpec("framework-arduino-avr-attiny@1.5.2"),
             PackageSpec("tool-scons@%s" % get_core_dependencies()["tool-scons"][1:]),
@@ -235,9 +201,7 @@ def test_project(
     assert "Already up-to-date" in result.output
 
 
-def test_private_lib_deps(
-    clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
-):
+def test_private_lib_deps(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     private_lib_dir = project_dir / "lib" / "private"
     private_lib_dir.mkdir(parents=True)
@@ -279,7 +243,7 @@ platform = native
         ).get_installed()
         assert pkgs_to_specs(installed_private_pkgs) == [
             PackageSpec(
-                "OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")
+                "OneWire@%s" % fake_registry.latest("library", "paulstoffregen/OneWire")
             ),
             PackageSpec("My Private Lib@1.0.0"),
         ]
@@ -290,14 +254,13 @@ platform = native
             PackageSpec("ArduinoJson@5.13.4"),
             PackageSpec(
                 "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
+                % fake_registry.latest("library", "milesburton/DallasTemperature")
             ),
         ]
 
 
-@pytest.mark.integration
 def test_remove_project_unused_libdeps(
-    clirunner, validate_cliresult, isolated_pio_core, get_pkg_latest_version, tmp_path
+    clirunner, validate_cliresult, fake_registry, tmp_path
 ):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -314,11 +277,11 @@ def test_remove_project_unused_libdeps(
         assert pkgs_to_specs(lm.get_installed()) == [
             PackageSpec(
                 "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
+                % fake_registry.latest("library", "milesburton/DallasTemperature")
             ),
             PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
             PackageSpec(
-                "OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")
+                "OneWire@%s" % fake_registry.latest("library", "paulstoffregen/OneWire")
             ),
         ]
 
@@ -336,11 +299,11 @@ def test_remove_project_unused_libdeps(
             PackageSpec("ArduinoJson@5.13.4"),
             PackageSpec(
                 "DallasTemperature@%s"
-                % get_pkg_latest_version("milesburton/DallasTemperature")
+                % fake_registry.latest("library", "milesburton/DallasTemperature")
             ),
             PackageSpec("ESPAsyncWebServer-esphome@2.1.0"),
             PackageSpec(
-                "OneWire@%s" % get_pkg_latest_version("paulstoffregen/OneWire")
+                "OneWire@%s" % fake_registry.latest("library", "paulstoffregen/OneWire")
             ),
         ]
 
@@ -357,7 +320,7 @@ def test_remove_project_unused_libdeps(
 
 
 def test_unknown_project_dependencies(
-    clirunner, validate_cliresult, isolated_pio_core, tmp_path
+    clirunner, validate_cliresult, fake_registry, tmp_path
 ):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -394,7 +357,7 @@ lib_deps = SPI, platformio/unknown_library
 
 
 def test_custom_project_libraries(
-    clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
+    clirunner, validate_cliresult, fake_registry, tmp_path
 ):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
@@ -470,9 +433,7 @@ def test_custom_project_libraries(
             validate_cliresult(result)
 
 
-def test_custom_project_tools(
-    clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
-):
+def test_custom_project_tools(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "platformio.ini").write_text(PROJECT_CONFIG_TPL)
@@ -543,7 +504,7 @@ def test_custom_project_tools(
 
 
 def test_custom_project_platforms(
-    clirunner, validate_cliresult, func_isolated_pio_core, tmp_path
+    clirunner, validate_cliresult, fake_registry, tmp_path
 ):
     project_dir = tmp_path / "project"
     project_dir.mkdir()

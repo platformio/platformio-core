@@ -12,45 +12,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=unused-argument
+
 import json
 
-import pytest
-
 from platformio.commands.boards import cli as cmd_boards
-from platformio.commands.platform import platform_search as cmd_platform_search
-
-pytestmark = pytest.mark.registry
+from platformio.package.commands.install import package_install_cmd
 
 
-def test_board_json_output(clirunner, validate_cliresult):
+def test_registry_boards(clirunner, validate_cliresult, fake_registry):
     result = clirunner.invoke(cmd_boards, ["mbed", "--json-output"])
     validate_cliresult(result)
     boards = json.loads(result.output)
-    assert isinstance(boards, list)
-    assert any("mbed" in b["frameworks"] for b in boards)
+    assert [board["id"] for board in boards] == ["teensy31"]
+    assert set(boards[0]) >= {"fcpu", "frameworks", "id", "mcu", "name", "platform"}
 
-
-def test_board_raw_output(clirunner, validate_cliresult):
-    result = clirunner.invoke(cmd_boards, ["espidf"])
+    result = clirunner.invoke(cmd_boards, ["atmelavr"])
     validate_cliresult(result)
-    assert "espressif32" in result.output
+    assert "Platform: atmelavr" in result.output
+    assert "ATMEGA328P" in result.output
+    assert "teensy" not in result.output
 
 
-def test_board_options(clirunner, validate_cliresult):
-    required_opts = set(["fcpu", "frameworks", "id", "mcu", "name", "platform"])
-
-    # fetch available platforms
-    result = clirunner.invoke(cmd_platform_search, ["--json-output"])
+def test_installed_boards(clirunner, validate_cliresult, fake_registry):
+    result = clirunner.invoke(
+        package_install_cmd, ["-g", "-p", "atmelavr", "--skip-dependencies"]
+    )
     validate_cliresult(result)
-    search_result = json.loads(result.output)
-    assert isinstance(search_result, list)
-    assert search_result
-    platforms = [item["name"] for item in search_result]
-
-    result = clirunner.invoke(cmd_boards, ["mbed", "--json-output"])
+    result = clirunner.invoke(cmd_boards, ["--installed", "--json-output"])
     validate_cliresult(result)
-    boards = json.loads(result.output)
-
-    for board in boards:
-        assert required_opts.issubset(set(board))
-        assert board["platform"] in platforms
+    assert {board["id"] for board in json.loads(result.output)} == {"uno", "attiny88"}
+    # an installed board is not listed twice
+    result = clirunner.invoke(cmd_boards, ["--json-output"])
+    validate_cliresult(result)
+    assert len(json.loads(result.output)) == 3
