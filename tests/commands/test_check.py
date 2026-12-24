@@ -109,7 +109,10 @@ def test_check_json_output(clirunner, validate_cliresult, check_dir):
     output = json.loads(result.stdout.strip())
 
     assert isinstance(output, list)
-    assert len(output[0].get("defects", [])) == EXPECTED_DEFECTS
+    defects = output[0]["defects"]
+    assert len(defects) == EXPECTED_DEFECTS
+    expected_file = str(check_dir.join("src", "main.cpp"))
+    assert expected_file in {defect["file"] for defect in defects}
 
 
 @pytest.mark.parametrize("flags", [[], ["--json-output"], ["--json-output", "-v"]])
@@ -144,6 +147,25 @@ def test_check_routes_tool_output(
         diagnostics = result.stdout
     assert "Installing Cppcheck..." in diagnostics
     assert "Warning: Failed to extract toolchain defines!" in diagnostics
+
+
+def test_check_json_restores_stdout_after_tool_setup_fails(
+    clirunner, monkeypatch, tmp_path
+):
+    (tmp_path / "platformio.ini").write_text(DEFAULT_CONFIG, encoding="utf-8")
+
+    def create_tool(*_):
+        click.echo("Installing Cppcheck...")
+        raise click.ClickException("Could not install Cppcheck")
+
+    monkeypatch.setattr("platformio.check.cli.CheckToolFactory.new", create_tool)
+    with clirunner.isolation():
+        stdout = sys.stdout
+        with pytest.raises(click.ClickException, match="Could not install Cppcheck"):
+            cmd_check.main(
+                ["-d", str(tmp_path), "--json-output"], standalone_mode=False
+            )
+        assert sys.stdout is stdout
 
 
 @pytest.mark.registry

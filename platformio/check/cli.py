@@ -20,13 +20,13 @@ import os
 import shutil
 import sys
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
 from time import time
 
 import click
 from tabulate import tabulate
 
-from platformio import app, exception, fs, proc, util
+from platformio import app, exception, fs, util
 from platformio.check.defect import DefectItem
 from platformio.check.tools import CheckToolFactory
 from platformio.project.config import ProjectConfig
@@ -83,7 +83,7 @@ def cli(  # pylint: disable=too-many-positional-arguments
 
     results = []
     stdout = sys.stdout
-    diagnostics = proc.capture_std_streams(sys.stderr) if json_output else nullcontext()
+    diagnostics = redirect_stdout(sys.stderr) if json_output else nullcontext()
     with fs.cd(project_dir), diagnostics:
         config = ProjectConfig.get_instance(project_conf)
         config.validate(environment)
