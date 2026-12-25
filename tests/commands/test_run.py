@@ -144,6 +144,40 @@ void dummy(void ) {};
         assert flag[1] in build_output, flag
 
 
+def test_ldf_conditional_include_from_framework_header(
+    clirunner, validate_cliresult, tmpdir
+):
+    tmpdir.join("platformio.ini").write("""
+[env:native]
+platform = native
+lib_ldf_mode = deep+
+build_flags = -Iframework/include
+""")
+    tmpdir.mkdir("framework").mkdir("include").join("sdkconfig.h").write(
+        "#define CONFIG_ETH_ENABLED 1\n"
+    )
+    tmpdir.mkdir("lib").mkdir("Ethernet").join("ETH.h").write(
+        "#define ETHERNET_FOUND 1\n"
+    )
+    tmpdir.mkdir("src").join("main.cpp").write("""
+#include <sdkconfig.h>
+
+#ifdef CONFIG_ETH_ENABLED
+#include "ETH.h"
+#endif
+
+#ifndef ETHERNET_FOUND
+#error "LDF did not find the conditional Ethernet dependency"
+#endif
+
+int main() {}
+""")
+
+    result = clirunner.invoke(cmd_run, ["--project-dir", str(tmpdir), "--verbose"])
+    validate_cliresult(result)
+    assert "|-- Ethernet" in result.output
+
+
 def test_build_unflags(clirunner, validate_cliresult, tmpdir):
     tmpdir.join("platformio.ini").write("""
 [env:native]
