@@ -14,6 +14,8 @@
 
 import os
 
+from SCons.Script import COMMAND_LINE_TARGETS  # pylint: disable=import-error
+
 from platformio.builder.tools import piobuild
 from platformio.test.result import TestSuite
 from platformio.test.runners.factory import TestRunnerFactory
@@ -45,6 +47,26 @@ def ConfigureTestTarget(env):
             PIOTEST_SRC_FILTER=[f"+<$PIOTEST_RUNNING_NAME{os.path.sep}>"],
             CPPPATH=[os.path.join("$PROJECT_TEST_DIR", "$PIOTEST_RUNNING_NAME")],
         )
+
+    if "compiledb" in COMMAND_LINE_TARGETS and "PIOTEST_RUNNING_NAME" not in env:
+        # Include all test suites in the compilation database
+        env.Append(PIOTEST_SRC_FILTER=["+<test_*>"])
+        test_dir = env.subst("$PROJECT_TEST_DIR")
+        if os.path.isdir(test_dir):
+            for root, dirs, _ in os.walk(test_dir):
+                for test_name in sorted(dirs):
+                    if not test_name.startswith("test_"):
+                        continue
+                    env.Prepend(
+                        CPPPATH=[
+                            os.path.join(
+                                "$PROJECT_TEST_DIR",
+                                os.path.relpath(
+                                    os.path.join(root, test_name), test_dir
+                                ),
+                            )
+                        ]
+                    )
 
     test_runner = TestRunnerFactory.new(
         TestSuite(env["PIOENV"], env.get("PIOTEST_RUNNING_NAME", "*")),
