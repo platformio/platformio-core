@@ -90,6 +90,12 @@ def validate_dir(path):
     return os.path.abspath(path)
 
 
+def validate_stripped(value):
+    if not value:
+        return value
+    return value.strip()
+
+
 def get_default_core_dir():
     path = os.path.join(fs.expanduser("~"), ".platformio")
     if IS_WINDOWS:
@@ -442,6 +448,7 @@ ProjectOptions = OrderedDict(
                 description=(
                     "An upload port which `uploader` tool uses for a firmware flashing"
                 ),
+                validate=validate_stripped,
                 sysenvvar="PLATFORMIO_UPLOAD_PORT",
                 buildenvvar="UPLOAD_PORT",
             ),
@@ -489,6 +496,7 @@ ProjectOptions = OrderedDict(
                 group="monitor",
                 name="monitor_port",
                 description="A port, a number or a device name",
+                validate=validate_stripped,
             ),
             ConfigEnvOption(
                 group="monitor",
