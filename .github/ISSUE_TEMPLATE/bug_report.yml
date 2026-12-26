@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a problem in PlatformIO Core
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem in **PlatformIO Core**.
+        Issues with a development platform or a board belong in the repository of that platform: https://github.com/topics/platformio-platform
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04, ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PlatformIO Core version
+      description: The output of `pio --version`.
+      placeholder: PlatformIO Core, version 6.2.0
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description of the problem
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual results
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected results
+    validations:
+      required: true
+  - type: textarea
+    id: ini
+    attributes:
+      label: Content of `platformio.ini`
+      description: Required for problems with the build system.
+      render: ini
+  - type: textarea
+    id: source
+    attributes:
+      label: Source file to reproduce the issue
+      description: Required for problems with the build system.
+      render: cpp
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional info
