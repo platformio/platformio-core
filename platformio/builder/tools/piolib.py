@@ -372,6 +372,14 @@ class LibBuilderBase:
         include_dirs = [self.env.Dir(d) for d in self.get_include_dirs()]
         include_dirs.extend(LibBuilderBase._INCLUDE_DIRS_CACHE)
 
+        # The conditional scanner also needs the full compiler search path to
+        # resolve framework and generated headers that define macros used by
+        # conditional includes.
+        for path in self.env.get("CPPPATH", []):
+            node = self.env.Dir(self.env.subst(path))
+            if node not in include_dirs:
+                include_dirs.append(node)
+
         result = []
         search_files = search_files or []
         while search_files:
