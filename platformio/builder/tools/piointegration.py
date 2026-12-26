@@ -53,7 +53,9 @@ def DumpIntegrationIncludes(env):
             os.path.join(toolchain_dir, "*", "include*"),
         ]
         for g in toolchain_incglobs:
-            result["toolchain"].extend([os.path.abspath(inc) for inc in glob.glob(g)])
+            result["toolchain"].extend(
+                [os.path.abspath(inc) for inc in sorted(glob.glob(g))]
+            )
 
     return result
 
