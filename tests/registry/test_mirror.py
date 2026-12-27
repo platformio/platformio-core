@@ -31,6 +31,7 @@ from platformio.exception import UserSideException
 from platformio.http import HTTPClientError
 from platformio.registry import mirror
 from platformio.registry.mirror import (
+    RegistryDownloadLimitError,
     RegistryFileMirrorIterator,
     fetch_registry_token,
     humanize_retry_after,
@@ -105,6 +106,11 @@ def fake_cache(monkeypatch: pytest.MonkeyPatch) -> Type[_FakeContentCache]:
     _FakeContentCache._valid = {}
     monkeypatch.setattr(mirror, "ContentCache", _FakeContentCache)
     return _FakeContentCache
+
+
+@pytest.fixture(autouse=True)
+def no_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "no")
 
 
 @pytest.fixture(autouse=True)
@@ -412,6 +418,22 @@ def test_download_limit_after_bypass_raises(monkeypatch: pytest.MonkeyPatch) -> 
     assert str(excinfo.value) == "Limit.\nTry again in ~30 seconds."
 
 
+@pytest.mark.usefixtures("fake_cache")
+def test_download_limit_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
+    # with a token, a 429 is not repeated anonymously and not retried
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    message = "Limit. https://docs.piolabs.com/account"
+    http_client = _install_fake_http(
+        monkeypatch, [_FakeResponse(429, {}, json.dumps({"message": message}))]
+    )
+
+    with pytest.raises(RegistryDownloadLimitError) as excinfo:
+        next(RegistryFileMirrorIterator("https://dl.example.com/packages/tool.tar.gz"))
+
+    assert str(excinfo.value) == message
+    assert len(http_client.requests) == 1
+
+
 DOWNLOAD_URL = "https://dl.registry.platformio.org/download/o/tool/t/1.0.0/t.tar.gz"
 
 
@@ -576,3 +598,45 @@ def test_renew_asks_again_for_the_same_mirror_once(
 
 def test_renew_before_any_lookup() -> None:
     assert not RegistryFileMirrorIterator(DOWNLOAD_URL).renew()
+
+
+@pytest.mark.parametrize("token", [None, "tok"])
+@pytest.mark.usefixtures("fake_cache")
+def test_client_id_header_with_telemetry(
+    monkeypatch: pytest.MonkeyPatch, token: Optional[str]
+) -> None:
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "yes")
+    monkeypatch.setattr(mirror.app, "get_cid", lambda: "cid-1")
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: token)
+    http_client = _install_fake_http(monkeypatch, [_redirect("mirror-a")])
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    expected = {"X-PIO-Client-ID": "cid-1"}
+    if token:
+        expected["Authorization"] = "Bearer tok"
+    assert http_client.requests[0][2]["headers"] == expected
+
+
+@pytest.mark.usefixtures("fake_cache")
+def test_client_id_header_stays_on_anonymous_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PLATFORMIO_SETTING_ENABLE_TELEMETRY", "yes")
+    monkeypatch.setattr(mirror.app, "get_cid", lambda: "cid-1")
+    monkeypatch.setattr(mirror, "fetch_registry_token", lambda: "tok")
+    http_client = _install_fake_http(
+        monkeypatch,
+        [_FakeResponse(400, {"Content-Type": "text/plain"}, "bad"), _redirect("a")],
+    )
+
+    next(RegistryFileMirrorIterator(DOWNLOAD_URL))
+
+    assert [r[2]["headers"] for r in http_client.requests] == [
+        {"X-PIO-Client-ID": "cid-1", "Authorization": "Bearer tok"},
+        {"X-PIO-Client-ID": "cid-1"},
+    ]
+
+
+def test_no_client_id_header_without_telemetry() -> None:
+    assert not mirror.get_client_id_headers()

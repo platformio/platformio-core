@@ -31,6 +31,21 @@ def test_platformio_cli():
     assert "Usage: pio [OPTIONS] COMMAND [ARGS]..." in result["out"]
 
 
+def test_deprecated_remote_command_is_hidden():
+    # pylint: disable=unsupported-membership-test
+    result = proc.exec_command(["pio", "--help"])
+    assert result["returncode"] == 0
+    commands = [line.split()[0] for line in result["out"].splitlines() if line.strip()]
+    assert "run" in commands
+    assert "remote" not in commands
+
+    # hidden, but still works
+    result = proc.exec_command(["pio", "remote", "--help"])
+    assert result["returncode"] == 0
+    assert "Usage: pio remote [OPTIONS] COMMAND [ARGS]..." in result["out"]
+    assert "agent" in result["out"]
+
+
 @pytest.mark.registry
 def test_ping_internet_ips():
     for host in __check_internet_hosts__:
@@ -107,8 +122,7 @@ def test_api_all_endpoints_fail(monkeypatch):
     assert isinstance(exc_info.value.__cause__, requests.exceptions.ConnectionError)
 
 
-@pytest.mark.registry
-def test_api_cache(monkeypatch, isolated_pio_core):
+def test_api_cache(monkeypatch, fake_registry):
     regclient = RegistryClient()
     api_kwargs = {"method": "get", "path": "/v3/search", "x_cache_valid": "10s"}
     result = regclient.fetch_json_data(**api_kwargs)

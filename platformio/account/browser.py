@@ -45,12 +45,11 @@ def refuse_in_ci_for_token(command: str) -> None:
 
 
 def device_code_prompt(
-    intro: str, hint: Optional[str] = None, err: bool = False
+    intro: str, hint: Optional[str] = None
 ) -> Callable[[dict], None]:
     """Shows a device authorization (RFC 8628) to approve in a browser.
     ``intro`` starts the first line and says what is approved, such as
-    "To log in". With ``err`` it goes to stderr, to keep stdout for a
-    command's JSON."""
+    "To log in"."""
 
     def _show(device: dict) -> None:
         # Not `verification_uri_complete`: Keycloak's approval page shows neither
@@ -61,17 +60,25 @@ def device_code_prompt(
         click.echo(
             "%s, open this page in your browser and enter the code %s:"
             % (intro, click.style(device["user_code"], bold=True)),
-            err=err,
         )
-        click.echo("", err=err)
-        click.secho("    %s" % url, fg="cyan", err=err)
-        click.echo("", err=err)
-        click.echo("Then log in if asked and approve.", err=err)
+        click.echo("")
+        click.secho("    %s" % url, fg="cyan")
+        click.echo("")
+        click.echo("Then log in if asked and approve.")
         if hint:
-            click.echo(hint, err=err)
-        if can_open_browser():
+            click.echo(hint)
+        # Ask first: a browser opened at once would cover the code the page
+        # asks for. Without a terminal to answer, open nothing rather than
+        # wait for a key that never comes.
+        if can_open_browser() and stdin_is_terminal():
+            click.prompt(
+                "Press Enter to open the page in your browser (or Ctrl+C to cancel)...",
+                default="",
+                show_default=False,
+                prompt_suffix="",
+            )
             click.launch(url)
-        click.echo("Waiting for the approval... (press Ctrl+C to cancel)", err=err)
+        click.echo("Waiting for the approval... (press Ctrl+C to cancel)")
 
     return _show
 
@@ -112,6 +119,10 @@ def open_account_page(action: str, intro: str) -> bool:
         # not logged in, or offline: at least don't show the old one
         client.delete_local_state("summary")
     return done
+
+
+def stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
 
 
 def can_open_browser() -> bool:

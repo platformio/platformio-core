@@ -14,13 +14,8 @@
 
 # pylint: disable=unused-argument
 
-import pytest
-
 from platformio.package.commands.install import package_install_cmd
 from platformio.package.commands.list import package_list_cmd
-
-pytestmark = pytest.mark.registry
-
 
 PROJECT_CONFIG_TPL = """
 [env]
@@ -38,8 +33,7 @@ lib_deps =
 """
 
 
-@pytest.mark.integration
-def test_project(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
+def test_project(clirunner, validate_cliresult, fake_registry, tmp_path):
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     (project_dir / "platformio.ini").write_text(PROJECT_CONFIG_TPL)
@@ -66,8 +60,9 @@ def test_project(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
     )
     assert result.output.count("Libraries") == 1
     assert (
-        "ArduinoJson @ 6.19.0+sha.9693fd2 (required: "
+        "ArduinoJson @ 6.19.0+sha.%s (required: "
         "git+https://github.com/bblanchon/ArduinoJson.git#v6.19.0)"
+        % fake_registry.revisions["bblanchon/ArduinoJson"]["v6.19.0"]
     ) in result.output
     assert "OneWire @ 2" in result.output
 
@@ -103,9 +98,13 @@ def test_project(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
     assert "No packages" in result.output
 
 
-# lists the platform, toolchain and framework that test_project installed
-@pytest.mark.integration
-def test_global_packages(clirunner, validate_cliresult, isolated_pio_core, tmp_path):
+def test_global_packages(clirunner, validate_cliresult, fake_registry):
+    result = clirunner.invoke(
+        package_install_cmd,
+        ["-g", "-p", "platformio/atmelavr@^3.4.0"]
+        + ["-t", "platformio/framework-arduino-avr-attiny@^1.5.2"],
+    )
+    validate_cliresult(result)
     result = clirunner.invoke(package_list_cmd, ["-g"])
     validate_cliresult(result)
     assert "atmelavr @ 3" in result.output

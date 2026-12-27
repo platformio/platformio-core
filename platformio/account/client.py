@@ -50,6 +50,8 @@ TOKEN_SCOPES = (
     "registry:access",
     "account:orgs",
 )
+# An organization's token can't manage organizations
+ORG_TOKEN_SCOPES = tuple(scope for scope in TOKEN_SCOPES if scope != "account:orgs")
 TOKEN_NAME_MAX_LENGTH = 100
 
 
@@ -311,20 +313,29 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
             pass
         return True
 
+    @staticmethod
+    def _tokens_path(orgname: Optional[str] = None) -> str:
+        if orgname is None:
+            return "/v1/tokens"
+        return "/v1/orgs/%s/tokens" % quote(orgname, safe="")
+
     def create_token(
         self,
         on_code: Callable[[dict], None],
         name: str,
         scopes: List[str],
         expires_in_days: int,
+        orgname: Optional[str] = None,
     ) -> str:
-        """Create an API token once the user confirms it in a browser"""
+        """Create an API token once the user confirms it in a browser. With
+        ``orgname``, the organization owns the token."""
+        path = "/v1/token" if orgname is None else self._tokens_path(orgname)
         fetch = super().fetch_json_data  # HTTPClientError: the poll reads it
         result = self.confirm_change(
             on_code,
             lambda device_code: fetch(
                 "post",
-                "/v1/token",
+                path,
                 data={
                     "device_code": device_code,
                     "name": name,
@@ -336,18 +347,22 @@ class AccountClient(HTTPClient):  # pylint:disable=too-many-public-methods
         )
         return result["auth_token"]
 
-    def list_tokens(self) -> List[dict]:
-        return self.fetch_json_data("get", "/v1/tokens", x_with_authorization=True)
+    def list_tokens(self, orgname: Optional[str] = None) -> List[dict]:
+        return self.fetch_json_data(
+            "get", self._tokens_path(orgname), x_with_authorization=True
+        )
 
-    def revoke_token(self, token_id: str) -> dict:
+    def revoke_token(self, token_id: str, orgname: Optional[str] = None) -> dict:
         return self.fetch_json_data(
             "delete",
-            "/v1/tokens/%s" % quote(token_id, safe=""),
+            "%s/%s" % (self._tokens_path(orgname), quote(token_id, safe="")),
             x_with_authorization=True,
         )
 
-    def revoke_tokens(self) -> dict:
-        return self.fetch_json_data("delete", "/v1/tokens", x_with_authorization=True)
+    def revoke_tokens(self, orgname: Optional[str] = None) -> dict:
+        return self.fetch_json_data(
+            "delete", self._tokens_path(orgname), x_with_authorization=True
+        )
 
     def get_account_info(self, offline=False, refresh=False):
         """The account's summary, cached for a week. ``refresh`` fetches it

@@ -21,135 +21,130 @@ import pytest
 
 from platformio.commands import platform as cli_platform
 from platformio.package.exception import UnknownPackageError
+from platformio.package.manager.tool import ToolPackageManager
+from platformio.platform.exception import IncompatiblePlatform
+from platformio.platform.factory import PlatformFactory
 from platformio.util import strip_ansi_codes
 
 
-@pytest.mark.registry
-def test_search_json_output(clirunner, validate_cliresult, isolated_pio_core):
+def test_search(clirunner, validate_cliresult, fake_registry):
     result = clirunner.invoke(
         cli_platform.platform_search, ["arduino", "--json-output"]
     )
     validate_cliresult(result)
-    search_result = json.loads(result.output)
-    assert isinstance(search_result, list)
-    assert search_result
-    platforms = [item["name"] for item in search_result]
-    assert "atmelsam" in platforms
-
-
-@pytest.mark.registry
-def test_search_raw_output(clirunner, validate_cliresult):
-    result = clirunner.invoke(cli_platform.platform_search, ["arduino"])
+    assert [item["name"] for item in json.loads(result.output)] == [
+        "atmelavr",
+        "teensy",
+    ]
+    result = clirunner.invoke(cli_platform.platform_search, ["avr"])
     validate_cliresult(result)
-    assert "atmelavr" in result.output
+    assert "platformio/atmelavr" in result.output
+    assert "teensy" not in result.output
 
 
-@pytest.mark.registry
-def test_install_unknown_version(clirunner):
-    result = clirunner.invoke(cli_platform.platform_install, ["atmelavr@99.99.99"])
+def test_show(clirunner, validate_cliresult, fake_registry):
+    result = clirunner.invoke(cli_platform.platform_show, ["atmelavr", "--json-output"])
+    validate_cliresult(result)
+    data = json.loads(result.output)
+    assert data["versions"][0] == fake_registry.latest(
+        "platform", "platformio/atmelavr"
+    )
+    assert {board["id"] for board in data["boards"]} == {"uno", "attiny88"}
+
+
+@pytest.mark.parametrize("spec", ["atmelavr@99.99.99", "unknown-platform"])
+def test_install_unknown(clirunner, fake_registry, spec):
+    result = clirunner.invoke(cli_platform.platform_install, [spec])
     assert result.exit_code != 0
     assert isinstance(result.exception, UnknownPackageError)
 
 
-@pytest.mark.registry
-def test_install_unknown_from_registry(clirunner):
-    result = clirunner.invoke(cli_platform.platform_install, ["unknown-platform"])
-    assert result.exit_code != 0
-    assert isinstance(result.exception, UnknownPackageError)
+def test_install_update_uninstall(clirunner, validate_cliresult, fake_registry):
+    core_dir = os.environ["PLATFORMIO_CORE_DIR"]
 
-
-# def test_install_incompatbile(clirunner, validate_cliresult, isolated_pio_core):
-#     result = clirunner.invoke(
-#         cli_platform.platform_install, ["atmelavr@1.2.0", "--skip-default-package"],
-#     )
-#     assert result.exit_code != 0
-#     assert isinstance(result.exception, IncompatiblePlatform)
-
-
-@pytest.mark.registry
-def test_install_core_3_dev_platform(clirunner, validate_cliresult, isolated_pio_core):
-    result = clirunner.invoke(
-        cli_platform.platform_install,
+    # a version, a version without its packages, a Git repository
+    for args in (
         ["atmelavr@2.2.0", "--skip-default-package"],
-    )
-    assert result.exit_code == 0
-
-
-@pytest.mark.registry
-def test_install_known_version(clirunner, validate_cliresult, isolated_pio_core):
-    result = clirunner.invoke(
-        cli_platform.platform_install,
         ["atmelavr@4.2.0", "--skip-default-package", "--with-package", "tool-avrdude"],
-    )
-    validate_cliresult(result)
-    output = strip_ansi_codes(result.output)
-    assert "atmelavr@4.2.0" in output
-    assert not os.path.isdir(str(isolated_pio_core.join("packages")))
-
-
-def test_install_from_vcs(clirunner, validate_cliresult, isolated_pio_core):
-    result = clirunner.invoke(
-        cli_platform.platform_install,
         [
             "https://github.com/platformio/platform-espressif8266.git",
             "--skip-default-package",
         ],
-    )
-    validate_cliresult(result)
-    assert "espressif8266" in result.output
-    assert not os.path.isdir(str(isolated_pio_core.join("packages")))
+    ):
+        result = clirunner.invoke(cli_platform.platform_install, args)
+        validate_cliresult(result)
+        assert not os.path.isdir(os.path.join(core_dir, "packages"))
+    assert sorted(os.listdir(os.path.join(core_dir, "platforms"))) == [
+        "atmelavr",
+        "atmelavr@2.2.0",
+        "espressif8266",
+    ]
 
-
-@pytest.mark.registry
-def test_list_json_output(clirunner, validate_cliresult):
     result = clirunner.invoke(cli_platform.platform_list, ["--json-output"])
     validate_cliresult(result)
-    list_result = json.loads(result.output)
-    assert isinstance(list_result, list)
-    assert list_result
-    platforms = [item["name"] for item in list_result]
-    assert set(["atmelavr", "espressif8266"]) == set(platforms)
-
-
-@pytest.mark.registry
-def test_list_raw_output(clirunner, validate_cliresult):
+    assert [item["name"] for item in json.loads(result.output)] == [
+        "atmelavr",
+        "atmelavr",
+        "espressif8266",
+    ]
     result = clirunner.invoke(cli_platform.platform_list)
     validate_cliresult(result)
-    assert all(s in result.output for s in ("atmelavr", "espressif8266"))
-
-
-@pytest.mark.registry
-def test_update_check(clirunner, validate_cliresult, isolated_pio_core):
-    result = clirunner.invoke(
-        cli_platform.package_install_cmd,
-        ["--global", "--tool", "platformio/tool-avrdude@~1.60300.0"],
+    assert all(
+        s in result.output for s in ("atmelavr @ 4.2.0", "espressif8266 @ 4.2.1+sha.")
     )
-    validate_cliresult(result)
+
+    # the detached 2.2.0 and the up-to-date repository are not reported
     result = clirunner.invoke(
         cli_platform.platform_update, ["--dry-run", "--json-output"]
     )
     validate_cliresult(result)
-    output = json.loads(result.output)
-    assert len(output) == 1
-    assert output[0]["name"] == "atmelavr"
-    assert len(isolated_pio_core.join("packages").listdir()) == 1
+    latest = fake_registry.latest("platform", "platformio/atmelavr")
+    assert [
+        (item["name"], item["version"], item["versionLatest"])
+        for item in json.loads(result.output)
+    ] == [("atmelavr", "4.2.0", latest)]
 
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_update_raw(clirunner, validate_cliresult, isolated_pio_core):
     result = clirunner.invoke(cli_platform.platform_update, ["atmelavr"])
     validate_cliresult(result)
     output = strip_ansi_codes(result.output)
     assert "Removing atmelavr @ 4.2.0" in output
-    assert "Platform Manager: Installing platformio/atmelavr @" in output
-    assert len(isolated_pio_core.join("packages").listdir()) == 2
+    assert "Platform Manager: Installing platformio/atmelavr @ %s" % latest in output
 
+    # nothing to report: the platform and its packages are the latest
+    result = clirunner.invoke(cli_platform.platform_install, ["atmelavr"])
+    validate_cliresult(result)
+    assert ToolPackageManager().get_package("toolchain-atmelavr")
+    result = clirunner.invoke(
+        cli_platform.platform_update, ["atmelavr", "--dry-run", "--json-output"]
+    )
+    validate_cliresult(result)
+    assert not json.loads(result.output)
 
-@pytest.mark.registry
-def test_uninstall(clirunner, validate_cliresult, isolated_pio_core):
     result = clirunner.invoke(
         cli_platform.platform_uninstall, ["atmelavr@2.2.0", "atmelavr", "espressif8266"]
     )
     validate_cliresult(result)
-    assert not isolated_pio_core.join("platforms").listdir()
+    assert not os.listdir(os.path.join(core_dir, "platforms"))
+
+
+@pytest.mark.parametrize(
+    "requirement,compatible",
+    # Core 6 runs dev-platforms made for Core 2 and later
+    [("^6", True), ("^3", True), (">=4,<5", True), ("^1", False), ("^99", False)],
+)
+def test_engines(tmp_path, requirement, compatible):
+    (tmp_path / "platform.json").write_text(
+        json.dumps(
+            {
+                "name": "test",
+                "version": "1.0.0",
+                "engines": {"platformio": requirement},
+            }
+        )
+    )
+    platform = PlatformFactory.new(str(tmp_path))
+    if compatible:
+        assert platform.ensure_engine_compatible()
+        return
+    with pytest.raises(IncompatiblePlatform):
+        platform.ensure_engine_compatible()

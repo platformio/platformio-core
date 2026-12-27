@@ -25,24 +25,32 @@ from platformio.fs import load_json
 from platformio.test.cli import cli as pio_test_cmd
 
 
-@pytest.mark.integration
 @pytest.mark.registry
+@pytest.mark.usefixtures("host_platform")
 def test_calculator_example(tmp_path: Path):
     junit_output_path = tmp_path / "junit.xml"
     project_dir = tmp_path / "project"
     shutil.copytree(
         os.path.join("examples", "unit-testing", "calculator"), str(project_dir)
     )
+    # "host" is for boards, but can't upload to them: its test suites are errored
+    (project_dir / "platformio.ini").write_text("""
+[env:board]
+platform = host
+framework = arduino
+board = host_one
+test_ignore = test_desktop
+
+[env:native]
+platform = native
+test_ignore = test_embedded
+""")
     result = proc.exec_command(
         [
             "platformio",
             "test",
             "-d",
             str(project_dir),
-            "-e",
-            "uno",
-            "-e",
-            "native",
             "--junit-output-path",
             str(junit_output_path),
         ]
@@ -60,7 +68,7 @@ def test_calculator_example(tmp_path: Path):
     assert int(junit_testsuites.get("failures")) == 1
     assert len(junit_testsuites.findall("testsuite")) == 6
     junit_errored_testcase = junit_testsuites.find(
-        ".//testcase[@name='uno:test_embedded']"
+        ".//testcase[@name='board:test_embedded']"
     )
     assert junit_errored_testcase.get("status") == "ERRORED"
     assert junit_errored_testcase.find("error").get("type") == "UnitTestSuiteError"
@@ -237,69 +245,6 @@ int main(int argc, char *argv[]) {
     )
 
 
-# @pytest.mark.skipif(
-#     sys.platform != "darwin", reason="runs only on macOS (issue with SimAVR)"
-# )
-# def test_custom_testing_command(clirunner, validate_cliresult, tmp_path: Path):
-#     project_dir = tmp_path / "project"
-#     project_dir.mkdir()
-#     (project_dir / "platformio.ini").write_text(
-#         """
-# [env:uno]
-# platform = atmelavr
-# framework = arduino
-# board = uno
-
-# platform_packages =
-#     platformio/tool-simavr @ ^1
-# test_speed = 9600
-# test_testing_command =
-#     ${platformio.packages_dir}/tool-simavr/bin/simavr
-#     -m
-#     atmega328p
-#     -f
-#     16000000L
-#     ${platformio.build_dir}/${this.__env__}/firmware.elf
-# """
-#     )
-#     test_dir = project_dir / "test" / "test_dummy"
-#     test_dir.mkdir(parents=True)
-#     (test_dir / "test_main.cpp").write_text(
-#         """
-# #include <Arduino.h>
-# #include <unity.h>
-
-# void setUp(void) {
-#     // set stuff up here
-# }
-
-# void tearDown(void) {
-#     // clean stuff up here
-# }
-
-# void dummy_test(void) {
-#     TEST_ASSERT_EQUAL(1, 1);
-# }
-
-# void setup() {
-#     UNITY_BEGIN();
-#     RUN_TEST(dummy_test);
-#     UNITY_END();
-# }
-
-# void loop() {
-#     delay(1000);
-# }
-# """
-#     )
-#     result = clirunner.invoke(
-#         pio_test_cmd,
-#         ["-d", str(project_dir), "--without-uploading"],
-#     )
-#     validate_cliresult(result)
-#     assert "dummy_test" in result.output
-
-
 @pytest.mark.registry
 def test_unity_setup_teardown(clirunner, validate_cliresult, tmpdir):
     project_dir = tmpdir.mkdir("project")
@@ -388,15 +333,14 @@ int main() {
     assert all(f in result.output for f in ("Found custom unity_config", "dummy_test"))
 
 
-@pytest.mark.integration
 @pytest.mark.registry
+@pytest.mark.usefixtures("host_platform")
 def test_legacy_unity_custom_transport(clirunner, validate_cliresult, tmpdir):
     project_dir = tmpdir.mkdir("project")
     project_dir.join("platformio.ini").write("""
 [env:embedded]
-platform = ststm32
-framework = stm32cube
-board = nucleo_f401re
+platform = host
+board = host_one
 test_transport = custom
 """)
 

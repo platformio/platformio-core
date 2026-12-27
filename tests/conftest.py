@@ -12,15 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import functools
+# pylint: disable=redefined-outer-name
+
 import os
+from urllib.parse import urlparse
 
 import pytest
+import requests
 from click.testing import CliRunner
 
 from platformio import http
-from platformio.package.meta import PackageSpec, PackageType
-from platformio.registry.client import RegistryClient
+from platformio.package.manager.library import LibraryPackageManager
+from platformio.package.manager.platform import PlatformPackageManager
+from platformio.package.manager.tool import ToolPackageManager
+from tests import fake_packages
+from tests.fake_registry import FakeRegistry
 
 
 def pytest_configure(config):
@@ -30,7 +36,9 @@ def pytest_configure(config):
         "board; deselect with '-m \"not integration\"'",
     )
     config.addinivalue_line(
-        "markers", "registry: talks to the live PlatformIO Registry"
+        "markers",
+        "registry: uses the live PlatformIO Registry; tests without this marker "
+        "can't reach the network and use the `fake_registry` fixture instead",
     )
     # keep test runs out of usage statistics; the environment variable also
     # reaches the `pio` processes that tests spawn
@@ -112,20 +120,81 @@ def func_isolated_pio_core(request, tmpdir_factory):
     return _isolated_pio_core(request, tmpdir_factory)
 
 
+@pytest.fixture(scope="session")
+def host_platform(session_pio_core):  # pylint: disable=unused-argument
+    """The dev-platform "host" in the session's core
+
+    It has boards ("host_one", "host_two") and an "arduino" framework, but builds
+    with the compiler of the host: no toolchain or framework to download.
+    """
+    fixtures_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+    for name in ("framework-host", "tool-host-uploader"):
+        ToolPackageManager().install("file://%s" % os.path.join(fixtures_dir, name))
+    PlatformPackageManager().install(
+        "file://%s" % os.path.join(fixtures_dir, "platform-host")
+    )
+    return "host"
+
+
 @pytest.fixture(scope="function")
 def without_internet(monkeypatch):
     monkeypatch.setattr(http, "_internet_on", lambda: False)
 
 
-@pytest.fixture(scope="session")
-def get_pkg_latest_version():
-    @functools.lru_cache()
-    def wrap(spec, pkg_type=None):
-        if not isinstance(spec, PackageSpec):
-            spec = PackageSpec(spec)
-        pkg_type = pkg_type or PackageType.LIBRARY
-        client = RegistryClient()
-        pkg = client.get_package(pkg_type, spec.owner, spec.name)
-        return pkg["version"]["name"]
+@pytest.fixture(autouse=True)
+def no_network(request, monkeypatch):
+    """Without the "registry" marker a test reaches only local servers.
 
-    return wrap
+    Core survives many network errors, so the test fails at its end as well.
+    Child processes (git, SCons) are not covered.
+    """
+    if request.node.get_closest_marker("registry"):
+        yield
+        return
+    refused = []
+    adapter_send = requests.adapters.HTTPAdapter.send
+
+    def send(self, prepared, *args, **kwargs):
+        if urlparse(prepared.url).hostname in ("127.0.0.1", "localhost"):
+            return adapter_send(self, prepared, *args, **kwargs)
+        refused.append(prepared.url)
+        raise requests.exceptions.ConnectionError("No network in tests")
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+    yield
+    assert not refused, (
+        "the test reached the network: use the `fake_registry` fixture or "
+        'the "registry" marker: %s' % refused
+    )
+
+
+@pytest.fixture(scope="session")
+def _session_fake_registry(tmp_path_factory):
+    registry = FakeRegistry(tmp_path_factory.mktemp("repos"))
+    registry.revisions = fake_packages.add_all(registry)
+    git_config = registry.repos_dir / "gitconfig"
+    git_config.write_text(registry.git_config(), encoding="utf8")
+    return registry, git_config
+
+
+@pytest.fixture
+def fake_registry(  # pylint: disable=unused-argument
+    _session_fake_registry, no_network, func_isolated_pio_core, tmp_path, monkeypatch
+):
+    """The registry of tests/fake_packages.py, with an empty core and cache"""
+    registry, git_config = _session_fake_registry
+    registry.requests.clear()
+    monkeypatch.setattr(
+        requests.adapters.HTTPAdapter,
+        "send",
+        lambda _self, prepared, **_kwargs: registry.send(prepared),
+    )
+    monkeypatch.setattr(http, "_internet_on", lambda: True)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(git_config))
+    cache_dir = tmp_path / ".cache"
+    cache_dir.mkdir()
+    monkeypatch.setenv("PLATFORMIO_CACHE_DIR", str(cache_dir))
+    # memoized for seconds, longer than a test takes
+    LibraryPackageManager.get_builtin_libs.reset()
+    PlatformPackageManager.get_installed_boards.reset()  # pylint: disable=no-member
+    return registry

@@ -12,15 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# pylint: disable=unused-argument
+
 import pytest
 
 from platformio.exception import UserSideException
 from platformio.package.commands.show import package_show_cmd
 
-pytestmark = pytest.mark.registry
 
-
-def test_spec_name(clirunner, validate_cliresult):
+def test_spec_name(clirunner, validate_cliresult, fake_registry):
     # library
     result = clirunner.invoke(
         package_show_cmd,
@@ -33,23 +33,23 @@ def test_spec_name(clirunner, validate_cliresult):
     # platform
     result = clirunner.invoke(
         package_show_cmd,
-        ["espressif32"],
+        ["atmelavr"],
     )
     validate_cliresult(result)
-    assert "platformio/espressif32" in result.output
+    assert "platformio/atmelavr" in result.output
     assert "Platform" in result.output
 
     # tool
     result = clirunner.invoke(
         package_show_cmd,
-        ["tool-jlink"],
+        ["tool-openocd"],
     )
     validate_cliresult(result)
-    assert "platformio/tool-jlink" in result.output
+    assert "platformio/tool-openocd" in result.output
     assert "tool" in result.output
 
 
-def test_spec_owner(clirunner, validate_cliresult):
+def test_spec_owner(clirunner, validate_cliresult, fake_registry):
     result = clirunner.invoke(
         package_show_cmd,
         ["bblanchon/ArduinoJSON"],
@@ -61,13 +61,13 @@ def test_spec_owner(clirunner, validate_cliresult):
     # test broken owner
     result = clirunner.invoke(
         package_show_cmd,
-        ["unknown/espressif32"],
+        ["unknown/atmelavr"],
     )
     with pytest.raises(UserSideException, match="Could not find"):
         raise result.exception
 
 
-def test_complete_spec(clirunner, validate_cliresult):
+def test_complete_spec(clirunner, validate_cliresult, fake_registry):
     result = clirunner.invoke(
         package_show_cmd,
         ["bblanchon/ArduinoJSON", "-t", "library"],
@@ -79,14 +79,14 @@ def test_complete_spec(clirunner, validate_cliresult):
     # tool
     result = clirunner.invoke(
         package_show_cmd,
-        ["platformio/tool-jlink", "-t", "tool"],
+        ["platformio/tool-openocd", "-t", "tool"],
     )
     validate_cliresult(result)
-    assert "platformio/tool-jlink" in result.output
+    assert "platformio/tool-openocd" in result.output
     assert "tool" in result.output
 
 
-def test_name_conflict(clirunner):
+def test_name_conflict(clirunner, fake_registry):
     result = clirunner.invoke(
         package_show_cmd,
         ["OneWire", "-t", "library"],
@@ -95,7 +95,7 @@ def test_name_conflict(clirunner):
     assert isinstance(result.exception, UserSideException)
 
 
-def test_spec_version(clirunner, validate_cliresult):
+def test_spec_version(clirunner, validate_cliresult, fake_registry):
     result = clirunner.invoke(
         package_show_cmd,
         ["bblanchon/ArduinoJSON@5.13.4"],

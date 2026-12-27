@@ -12,42 +12,45 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from os import listdir
-from os.path import dirname, isdir, join, normpath
+import os
+import re
+import sys
 
 import pytest
 
 from platformio.commands.ci import cli as cmd_ci
 
-# every test builds Arduino sketches for "uno"
-pytestmark = [pytest.mark.integration, pytest.mark.registry]
-
-EXAMPLES_DIR = normpath(join(dirname(__file__), "examples"))
+EXAMPLES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "examples")
 
 
-def pytest_generate_tests(metafunc):
-    if "piotest_dir" not in metafunc.fixturenames:
-        return
-    test_dirs = []
-    for name in listdir(EXAMPLES_DIR):
-        if isdir(join(EXAMPLES_DIR, name)):
-            test_dirs.append(join(EXAMPLES_DIR, name))
-    test_dirs.sort()
-    metafunc.parametrize("piotest_dir", test_dirs)
-
-
-def test_example(clirunner, validate_cliresult, piotest_dir):
-    result = clirunner.invoke(cmd_ci, [piotest_dir, "-b", "uno"])
-    validate_cliresult(result)
-
-
-def test_warning_line(clirunner, validate_cliresult):
-    result = clirunner.invoke(cmd_ci, [join(EXAMPLES_DIR, "basic"), "-b", "uno"])
-    validate_cliresult(result)
-    assert 'basic.ino:16:14: warning: #warning "Line number is 16"' in result.output
-    assert 'basic.ino:46:2: warning: #warning "Line number is 46"' in result.output
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="the converter needs GCC, `gcc` is Clang on macOS; see test_avr.py",
+)
+@pytest.mark.registry
+@pytest.mark.usefixtures("host_platform")
+@pytest.mark.parametrize(
+    "example,warnings",
+    [
+        # the converted file reports the lines of the sketch
+        (
+            "basic",
+            [
+                ("basic.ino:16", "Line number is 16"),
+                ("basic.ino:46", "Line number is 46"),
+            ],
+        ),
+        ("multifiles", []),
+        ("strmultilines", [("main.ino:75", "Line 75")]),
+    ],
+)
+def test_example(clirunner, validate_cliresult, example, warnings):
     result = clirunner.invoke(
-        cmd_ci, [join(EXAMPLES_DIR, "strmultilines"), "-b", "uno"]
+        cmd_ci, [os.path.join(EXAMPLES_DIR, example), "-b", "host_one"]
     )
     validate_cliresult(result)
-    assert 'main.ino:75:2: warning: #warning "Line 75"' in result.output
+    for location, message in warnings:
+        assert re.search(
+            r'%s:\d+: warning: #warning "%s"' % (re.escape(location), message),
+            result.output,
+        ), result.output

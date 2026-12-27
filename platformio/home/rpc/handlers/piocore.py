@@ -116,7 +116,9 @@ class PIOCoreRPC(BaseRPCHandler):
             get_core_fullpath(),
             *args,
             stdin=None,
-            **options.get("spawn", {}),
+            # `spawn` comes from the RPC client: take only the working directory,
+            # never other process options such as the executable or environment
+            cwd=(options or {}).get("spawn", {}).get("cwd"),
         )
         await exit_future
         transport.close()
