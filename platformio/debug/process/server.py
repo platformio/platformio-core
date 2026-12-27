@@ -56,8 +56,7 @@ class DebugServerProcess(DebugBaseProcess):
             raise DebugInvalidOptionsError(
                 "Could not launch Debug Server '%s'. Please check that it "
                 "is installed and is included in a system PATH\n"
-                "See https://docs.platformio.org/page/plus/debugging.html"
-                % server_executable
+                "See https://docs.piolabs.com/debugging" % server_executable
             )
 
         openocd_pipe_allowed = all(

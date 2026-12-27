@@ -20,15 +20,19 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from platformio import __registry_mirror_hosts__
+from platformio import __registry_mirror_hosts__, app
 from platformio.account.client import AccountClient, AccountError
 from platformio.cache import ContentCache
 from platformio.exception import UserSideException
-from platformio.http import HTTPClient, HTTPClientError
+from platformio.http import CLIENT_ID_HEADER, HTTPClient, HTTPClientError
 
 # a signed mirror link is cached until it expires, less this margin
 SIGNED_LINK_MARGIN = 300
 UNSIGNED_LINK_CACHE_VALID = "1h"
+
+
+class RegistryDownloadLimitError(UserSideException):
+    """The registry refused a download for a limit (429): the command stops."""
 
 
 class RegistryFileMirrorIterator:
@@ -108,7 +112,7 @@ class RegistryFileMirrorIterator:
                     # after a bypass, 404 means every mirror has been tried
                     if response.status_code == 404 and self._visited_mirrors:
                         raise StopIteration
-                    raise UserSideException(self._error_message(response))
+                    raise registry_refusal(response, self._url_parts.netloc)
             finally:
                 response.close()
             stop_conditions = [
@@ -139,26 +143,6 @@ class RegistryFileMirrorIterator:
                 response.headers.get("X-PIO-Content-SHA256"),
             )
 
-    def _error_message(self, response) -> str:
-        try:
-            message = response.json()["message"]
-        except (KeyError, TypeError, ValueError):
-            message = None
-        if not message and response.status_code == 429:
-            message = (
-                "Download limit exceeded. Try again later. "
-                "If this persists, contact contact@piolabs.com"
-            )
-        elif not message:
-            message = "Got the unexpected status code %d from %s" % (
-                response.status_code,
-                self._url_parts.netloc,
-            )
-        wait = humanize_retry_after(response.headers.get("Retry-After"))
-        if wait:
-            message = "%s\nTry again in ~%s." % (message, wait)
-        return message
-
     def get_http_client(self):
         if self._mirror not in RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES:
             endpoints = [self._mirror]
@@ -170,6 +154,30 @@ class RegistryFileMirrorIterator:
                 endpoints
             )
         return RegistryFileMirrorIterator.HTTP_CLIENT_INSTANCES[self._mirror]
+
+
+def registry_refusal(response: requests.Response, host: str) -> UserSideException:
+    """The error for a download the registry refused, with its own message."""
+    try:
+        message = response.json()["message"]
+    except (KeyError, TypeError, ValueError):
+        message = None
+    if not message and response.status_code == 429:
+        message = (
+            "Download limit exceeded. Try again later. "
+            "If this persists, contact contact@piolabs.com"
+        )
+    elif not message:
+        message = "Got the unexpected status code %d from %s" % (
+            response.status_code,
+            host,
+        )
+    wait = humanize_retry_after(response.headers.get("Retry-After"))
+    if wait:
+        message = "%s\nTry again in ~%s." % (message, wait)
+    if response.status_code == 429:
+        return RegistryDownloadLimitError(message)
+    return UserSideException(message)
 
 
 def link_cache_valid(location: str) -> Optional[str]:
@@ -201,6 +209,12 @@ def fetch_registry_token() -> Optional[str]:
         return None
 
 
+def get_client_id_headers() -> Dict[str, str]:
+    if not app.get_setting("enable_telemetry"):
+        return {}
+    return {CLIENT_ID_HEADER: app.get_cid()}
+
+
 def send_with_registry_token(
     send: Callable[[Dict[str, str]], requests.Response],
 ) -> requests.Response:
@@ -210,22 +224,23 @@ def send_with_registry_token(
     (400: refused; 503 behind retries: the account service is down), the
     request is repeated once without it, as an anonymous download.
     """
+    base_headers = get_client_id_headers()
     token = fetch_registry_token()
     if not token:
-        return send({})
+        return send(dict(base_headers))
     try:
-        response = send({"Authorization": "Bearer %s" % token})
+        response = send({**base_headers, "Authorization": "Bearer %s" % token})
     except (requests.exceptions.RetryError, HTTPClientError) as exc:
         cause = (
             exc if isinstance(exc, requests.exceptions.RetryError) else exc.__cause__
         )
         if not isinstance(cause, requests.exceptions.RetryError):
             raise
-        return send({})
+        return send(dict(base_headers))
     if response.status_code not in (400, 503):
         return response
     response.close()
-    return send({})
+    return send(dict(base_headers))
 
 
 def humanize_retry_after(value: Optional[str]) -> Optional[str]:
