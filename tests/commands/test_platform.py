@@ -166,4 +166,6 @@ def test_missing_header_hint(capsys):
     PlatformBase._echo_missed_dependency(  # pylint: disable=protected-access
         "Adafruit_Sensor.h"
     )
-    assert 'pio pkg search "header:Adafruit_Sensor.h"' in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert 'pio pkg search "header:Adafruit_Sensor.h"' in err
+    assert "https://registry.piolabs.com/search?q=header:Adafruit_Sensor.h" in err

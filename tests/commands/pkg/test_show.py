@@ -29,6 +29,9 @@ def test_spec_name(clirunner, validate_cliresult, fake_registry):
     validate_cliresult(result)
     assert "bblanchon/ArduinoJson" in result.output
     assert "Library" in result.output
+    assert (
+        "https://registry.piolabs.com/libraries/bblanchon/ArduinoJson" in result.output
+    )
 
     # platform
     result = clirunner.invoke(
