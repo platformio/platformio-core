@@ -30,6 +30,12 @@ from platformio.http import CLIENT_ID_HEADER, HTTPClient, HTTPClientError
 SIGNED_LINK_MARGIN = 300
 UNSIGNED_LINK_CACHE_VALID = "1h"
 
+# the former hosts: projects may still pin packages by their download URLs
+FORMER_DOWNLOAD_HOSTS = [
+    "dl.registry.platformio.org",
+    "dl.registry.nm1.platformio.org",
+]
+
 
 class RegistryDownloadLimitError(UserSideException):
     """The registry refused a download for a limit (429): the command stops."""
@@ -194,10 +200,11 @@ def link_cache_valid(location: str) -> Optional[str]:
 
 def is_registry_download_url(url: str) -> bool:
     parts = urlparse(url)
+    hosts = ["dl.%s" % host for host in __registry_mirror_hosts__]
     return (
         parts.scheme == "https"
         and parts.path.startswith("/download/")
-        and (parts.netloc in ["dl.%s" % host for host in __registry_mirror_hosts__])
+        and parts.netloc in hosts + FORMER_DOWNLOAD_HOSTS
     )
 
 

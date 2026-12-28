@@ -404,7 +404,7 @@ def lib_stats(json_output):
         click.secho(
             "\nWARNING: This command is deprecated and will be removed in "
             "the next releases. \nPlease visit "
-            "https://registry.platformio.org\n",
+            "https://registry.piolabs.com\n",
             fg="yellow",
         )
         return None

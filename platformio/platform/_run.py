@@ -174,7 +174,7 @@ class PlatformRunMixin:
             filename=filename,
             filename_styled=click.style(filename, fg="cyan"),
             link=click.style(
-                "https://registry.platformio.org/search?q=header:%s"
+                "https://registry.piolabs.com/search?q=header:%s"
                 % quote(filename, safe=""),
                 fg="blue",
             ),

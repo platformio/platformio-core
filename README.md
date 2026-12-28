@@ -8,10 +8,9 @@
 
 **Quick Links:** [Homepage](https://platformio.org?utm_source=github&utm_medium=core) |
 [PlatformIO IDE](https://platformio.org/platformio-ide?utm_source=github&utm_medium=core) |
-[Registry](https://registry.platformio.org?utm_source=github&utm_medium=core) |
+[Registry](https://registry.piolabs.com?utm_source=github&utm_medium=core) |
 [Project Examples](https://github.com/platformio/platformio-examples/) |
 [Docs](https://docs.piolabs.com/?utm_source=github&utm_medium=core) |
-[Donate](https://platformio.org/donate?utm_source=github&utm_medium=core) |
 [Contact Us](https://piolabs.com/?utm_source=github&utm_medium=core)
 
 **Social:** [LinkedIn](https://www.linkedin.com/company/platformio/) |
@@ -54,9 +53,9 @@ test-driven methodologies, and modern toolchains for unrivaled success.
 
 ## Registry
 
-- [Libraries](https://registry.platformio.org/search?t=library&utm_source=github&utm_medium=core)
-- [Development Platforms](https://registry.platformio.org/search?t=platform&utm_source=github&utm_medium=core)
-- [Development Tools](https://registry.platformio.org/search?t=tool&utm_source=github&utm_medium=core)
+- [Libraries](https://registry.piolabs.com/search?t=library&utm_source=github&utm_medium=core)
+- [Development Platforms](https://registry.piolabs.com/search?t=platform&utm_source=github&utm_medium=core)
+- [Development Tools](https://registry.piolabs.com/search?t=tool&utm_source=github&utm_medium=core)
 
 ## Contributing
 

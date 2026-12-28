@@ -434,7 +434,7 @@ def test_download_limit_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None
     assert len(http_client.requests) == 1
 
 
-DOWNLOAD_URL = "https://dl.registry.platformio.org/download/o/tool/t/1.0.0/t.tar.gz"
+DOWNLOAD_URL = "https://dl.registry.piolabs.com/download/o/tool/t/1.0.0/t.tar.gz"
 
 
 @pytest.mark.usefixtures("fake_cache")
@@ -526,9 +526,18 @@ def test_no_token_when_account_unavailable(
     [
         (DOWNLOAD_URL, True),
         (DOWNLOAD_URL.replace("registry.", "registry.nm1."), True),
+        # the former hosts, still found in users' projects
+        (
+            DOWNLOAD_URL.replace("registry.piolabs.com", "registry.nm1.platformio.org"),
+            True,
+        ),
+        (
+            DOWNLOAD_URL.replace("registry.piolabs.com", "registry.platformio.org"),
+            True,
+        ),
         (DOWNLOAD_URL.replace("https:", "http:"), False),
-        ("https://dl.registry.platformio.org/other/t.tar.gz", False),
-        ("https://dl.platformio.org/download/o/tool/t/1.0.0/t.tar.gz", False),
+        ("https://dl.registry.piolabs.com/other/t.tar.gz", False),
+        ("https://dl.piolabs.com/download/o/tool/t/1.0.0/t.tar.gz", False),
         ("https://example.com/download/t.tar.gz", False),
     ],
 )

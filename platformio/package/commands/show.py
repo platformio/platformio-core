@@ -84,7 +84,7 @@ def package_show_cmd(spec, pkg_type):
         (
             "Registry",
             click.style(
-                "https://registry.platformio.org/%s/%s/%s"
+                "https://registry.piolabs.com/%s/%s/%s"
                 % (type_plural, data["owner"]["username"], quote(data["name"])),
                 fg="blue",
             ),

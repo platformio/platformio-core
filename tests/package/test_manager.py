@@ -101,7 +101,7 @@ def _registry_install(monkeypatch, install_from_uri):
     lm = LibraryPackageManager()
     lm.set_log_level(logging.ERROR)
     pkgfile = {
-        "download_url": "https://dl.registry.platformio.org/download/o/library/n/1.0.0/n.tar.gz",
+        "download_url": "https://dl.registry.piolabs.com/download/o/library/n/1.0.0/n.tar.gz",
         "checksum": {"sha256": "sha"},
     }
     monkeypatch.setattr(
@@ -183,7 +183,7 @@ def test_registry_install_from_download_cache_skips_lookup(
     assert not _FakeMirrors.instances
     assert calls == [
         (
-            "https://dl.registry.platformio.org/download/o/library/n/1.0.0/n.tar.gz",
+            "https://dl.registry.piolabs.com/download/o/library/n/1.0.0/n.tar.gz",
             "sha",
         )
     ]
@@ -234,13 +234,13 @@ def test_build_legacy_spec(isolated_pio_core, tmpdir_factory):
     pkg1_dir.join(".pio").mkdir().join(".piopkgmanager.json").write("""
 {
     "name": "StreamSpy-0.0.1.tar",
-    "url": "https://dl.platformio.org/e8936b7/StreamSpy-0.0.1.tar.gz",
+    "url": "https://dl.registry.piolabs.com/e8936b7/StreamSpy-0.0.1.tar.gz",
     "requirements": null
 }
 """)
     assert pm.build_legacy_spec(str(pkg1_dir)) == PackageSpec(
         name="StreamSpy-0.0.1.tar",
-        uri="https://dl.platformio.org/e8936b7/StreamSpy-0.0.1.tar.gz",
+        uri="https://dl.registry.piolabs.com/e8936b7/StreamSpy-0.0.1.tar.gz",
     )
 
     # without src manifest
