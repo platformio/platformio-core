@@ -106,7 +106,7 @@ def test_upgrade_up_to_date(clirunner, validate_cliresult, pip_calls, monkeypatc
 def test_upgrade_keeps_development_version_on_develop(
     clirunner, validate_cliresult, pip_calls, monkeypatch
 ):
-    monkeypatch.setattr(upgrade, "__version__", "6.3.0a2")
+    monkeypatch.setattr(upgrade, "__version__", "7.0.0a1")
     validate_cliresult(clirunner.invoke(cmd_upgrade))
     assert pip_calls[0][-1] == upgrade.DEVELOP_ZIP_URL
 
@@ -114,10 +114,10 @@ def test_upgrade_keeps_development_version_on_develop(
 def test_upgrade_returns_from_development_to_stable(
     clirunner, validate_cliresult, pip_calls, monkeypatch
 ):
-    monkeypatch.setattr(upgrade, "__version__", "6.3.0a2")
-    monkeypatch.setattr(upgrade, "VERSION", (6, 3, "0a2"))
+    monkeypatch.setattr(upgrade, "__version__", "7.0.0a1")
+    monkeypatch.setattr(upgrade, "VERSION", (7, 0, "0a1"))
     monkeypatch.setattr(upgrade, "get_latest_version", get_latest_version)
-    monkeypatch.setattr(upgrade, "get_develop_latest_version", lambda: "6.3.0a2")
+    monkeypatch.setattr(upgrade, "get_develop_latest_version", lambda: "7.0.0a1")
     monkeypatch.setattr(upgrade, "get_pypi_latest_version", lambda: "6.2.0")
     validate_cliresult(clirunner.invoke(cmd_upgrade, ["--stable"]))
     # an unpinned "platformio" keeps the newer development version
@@ -151,10 +151,10 @@ def test_upgrade_dev_and_stable_are_mutually_exclusive(clirunner, pip_calls):
             ["--dev"],
             "brew uninstall platformio && brew install --HEAD platformio",
         ),
-        ("6.3.0a2", [], "brew upgrade --fetch-HEAD platformio"),
-        ("6.3.0a2", ["--dev"], "brew upgrade --fetch-HEAD platformio"),
+        ("7.0.0a1", [], "brew upgrade --fetch-HEAD platformio"),
+        ("7.0.0a1", ["--dev"], "brew upgrade --fetch-HEAD platformio"),
         (
-            "6.3.0a2",
+            "7.0.0a1",
             ["--stable"],
             "brew uninstall platformio && brew install platformio",
         ),

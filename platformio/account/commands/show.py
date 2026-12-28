@@ -57,8 +57,8 @@ def print_profile(profile):
 
 def print_packages(packages):
     click.echo()
-    click.secho("Packages", fg="cyan")
-    click.echo("=" * len("Packages"))
+    click.secho("Plan", fg="cyan")
+    click.echo("=" * len("Plan"))
     for package in packages:
         click.echo()
         click.secho(package.get("name"), bold=True)

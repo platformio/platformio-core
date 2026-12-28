@@ -14,6 +14,7 @@
 
 import os
 import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -23,6 +24,7 @@ import pytest
 from platformio import proc
 from platformio.fs import load_json
 from platformio.test.cli import cli as pio_test_cmd
+from platformio.test.runners.unity import UnityTestRunner
 
 
 @pytest.mark.registry
@@ -331,6 +333,22 @@ int main() {
     )
     validate_cliresult(result)
     assert all(f in result.output for f in ("Found custom unity_config", "dummy_test"))
+
+
+@pytest.mark.parametrize("header", ["zephyr/sys/printk.h", "sys/printk.h"])
+def test_unity_zephyr_printk_header(tmp_path: Path, header):
+    # Zephyr 3.1 moved its headers to "zephyr/", and later releases dropped the old path
+    printk_h = tmp_path / "include" / header
+    printk_h.parent.mkdir(parents=True)
+    printk_h.write_text("void printk(const char *fmt, ...);\n", encoding="utf8")
+    unity_c = tmp_path / "unity_config.c"
+    unity_c.write_text(
+        UnityTestRunner.UNITY_FRAMEWORK_CONFIG["zephyr"]["code"], encoding="utf8"
+    )
+    subprocess.run(
+        ["gcc", "-Werror", "-fsyntax-only", "-I", tmp_path / "include", unity_c],
+        check=True,
+    )
 
 
 @pytest.mark.registry

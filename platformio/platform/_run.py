@@ -166,7 +166,7 @@ class PlatformRunMixin:
 {dots}
 * Looking for {filename_styled} dependency? Check our library registry!
 *
-* CLI  > platformio lib search "header:{filename}"
+* CLI  > pio pkg search "header:{filename}"
 * Web  > {link}
 *
 {dots}
