@@ -164,7 +164,11 @@ void unityOutputComplete(void) { }
         ),
         zephyr=dict(
             code="""
-#include <sys/printk.h>
+#if __has_include(<zephyr/sys/printk.h>)
+#include <zephyr/sys/printk.h>
+#else
+#include <sys/printk.h> /* Zephyr < 3.1 */
+#endif
 void unityOutputStart(unsigned long baudrate) { (void) baudrate; }
 void unityOutputChar(unsigned int c) { printk("%c", c); }
 void unityOutputFlush(void) { }

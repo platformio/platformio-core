@@ -22,6 +22,8 @@ import pytest
 from platformio.commands import platform as cli_platform
 from platformio.package.exception import UnknownPackageError
 from platformio.package.manager.tool import ToolPackageManager
+from platformio.package.version import pepver_to_semver
+from platformio.platform.base import PlatformBase
 from platformio.platform.exception import IncompatiblePlatform
 from platformio.platform.factory import PlatformFactory
 from platformio.util import strip_ansi_codes
@@ -127,12 +129,22 @@ def test_install_update_uninstall(clirunner, validate_cliresult, fake_registry):
     assert not os.listdir(os.path.join(core_dir, "platforms"))
 
 
+@pytest.mark.parametrize("core_version", ["7.0.0b1", "7.0.0"])
 @pytest.mark.parametrize(
     "requirement,compatible",
-    # Core 6 runs dev-platforms made for Core 2 and later
-    [("^6", True), ("^3", True), (">=4,<5", True), ("^1", False), ("^99", False)],
+    # Core 7 runs dev-platforms made for Core 2 and later
+    [
+        ("^6", True),
+        (">=6.2.0-0", True),
+        ("^5", True),
+        ("^3", True),
+        (">=4,<5", True),
+        ("^1", False),
+        ("^99", False),
+    ],
 )
-def test_engines(tmp_path, requirement, compatible):
+def test_engines(tmp_path, monkeypatch, core_version, requirement, compatible):
+    monkeypatch.setattr(PlatformBase, "CORE_SEMVER", pepver_to_semver(core_version))
     (tmp_path / "platform.json").write_text(
         json.dumps(
             {
@@ -148,3 +160,10 @@ def test_engines(tmp_path, requirement, compatible):
         return
     with pytest.raises(IncompatiblePlatform):
         platform.ensure_engine_compatible()
+
+
+def test_missing_header_hint(capsys):
+    PlatformBase._echo_missed_dependency(  # pylint: disable=protected-access
+        "Adafruit_Sensor.h"
+    )
+    assert 'pio pkg search "header:Adafruit_Sensor.h"' in capsys.readouterr().err
