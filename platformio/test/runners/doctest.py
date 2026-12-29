@@ -14,6 +14,7 @@
 
 import click
 
+from platformio.test.exception import UnitTestError
 from platformio.test.result import TestCase, TestCaseSource, TestStatus
 from platformio.test.runners.base import TestRunnerBase
 
@@ -118,4 +119,11 @@ class DoctestTestRunner(TestRunnerBase):
                 click.echo(test_case.humanize())
 
         if "[doctest] Status:" in line:
+            if "FAILURE" in line and not self.test_suite.get_status_nums(
+                TestStatus.FAILED
+            ):
+                raise UnitTestError(
+                    "doctest reported a failure, but the failed test case could not be "
+                    "found in its output. Use `pio test -v` to see the output."
+                )
             self.test_suite.on_finish()

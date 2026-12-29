@@ -210,6 +210,18 @@ class PlatformBase(  # pylint: disable=too-many-instance-attributes,too-many-pub
     def configure_debug_session(self, debug_config):
         raise NotImplementedError
 
+    def get_test_command(
+        self, project_config, env_name, program_path
+    ):  # pylint: disable=unused-argument
+        """Command (list) that runs the test firmware in a simulator and prints its
+        serial output to stdout, or None to test on a real board.
+
+        It is called before the build, to decide whether to upload, and again after
+        it. On the first call the program does not exist yet, and `program_path` is
+        the default one.
+        """
+        return None
+
     def generate_sample_code(self, project_config, environment):
         raise NotImplementedError
 
