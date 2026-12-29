@@ -114,7 +114,11 @@ class TestRunnerBase:
         return self._is_simulated
 
     def get_simulator_command(self):
-        return self._get_platform_test_command(self._load_program_path())
+        program_path = self._load_program_path()
+        # the build could install the simulator, and `self.platform` still has the
+        # list of installed packages from before it
+        self.platform.pm.memcache_reset()
+        return self._get_platform_test_command(program_path)
 
     def _get_platform_test_command(self, program_path):
         return self.platform.get_test_command(

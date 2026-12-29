@@ -20,7 +20,14 @@ from platformio.public import PlatformBase
 
 class HostPlatform(PlatformBase):
     def get_test_command(self, project_config, env_name, program_path):
-        # "simulator.py" is a script of the test's project
-        if project_config.get("env:" + env_name, "upload_protocol") != "simulator":
+        protocol = project_config.get("env:" + env_name, "upload_protocol")
+        if protocol == "simulator":
+            # "simulator.py" is a script of the test's project
+            script = os.path.abspath("simulator.py")
+        elif protocol == "packaged-simulator":
+            # the test's project adds this package with "platform_packages"
+            package_dir = self.get_package_dir("tool-host-simulator") or ""
+            script = os.path.join(package_dir, "simulator.py")
+        else:
             return None
-        return [sys.executable, os.path.abspath("simulator.py"), program_path]
+        return [sys.executable, script, program_path]
