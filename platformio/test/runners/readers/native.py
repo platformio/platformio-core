@@ -27,7 +27,6 @@ from platformio.compat import (
     get_filesystem_encoding,
     get_locale_encoding,
 )
-from platformio.project.helpers import load_build_metadata
 from platformio.test.exception import UnitTestError, UnitTestTimeoutError
 
 # A program can crash or print more after the last test: wait for its exit code
@@ -143,11 +142,7 @@ class NativeTestOutputReader:
         ]
         # if user changed PROGNAME
         if not os.path.exists(cmd[0]):
-            build_data = load_build_metadata(
-                os.getcwd(), self.test_runner.test_suite.env_name, cache=True
-            )
-            if build_data:
-                cmd[0] = build_data["prog_path"]
+            cmd[0] = self.test_runner.load_program_path()
         if self.test_runner.options.program_args:
             cmd.extend(self.test_runner.options.program_args)
         return cmd

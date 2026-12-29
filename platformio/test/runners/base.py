@@ -12,15 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import contextlib
-import io
 import os
 
 import click
 
-from platformio import fs
 from platformio.exception import ReturnErrorCode
 from platformio.platform.factory import PlatformFactory
+from platformio.project.helpers import load_build_metadata
 from platformio.test.exception import UnitTestSuiteError
 from platformio.test.result import TestCase, TestStatus
 from platformio.test.runners.readers.native import NativeTestOutputReader
@@ -114,7 +112,7 @@ class TestRunnerBase:
         return self._is_simulated
 
     def get_simulator_command(self):
-        program_path = self._load_program_path()
+        program_path = self.load_program_path()
         # the build could install the simulator, and `self.platform` still has the
         # list of installed packages from before it
         self.platform.pm.memcache_reset()
@@ -127,23 +125,12 @@ class TestRunnerBase:
             os.path.abspath(program_path),
         )
 
-    def _load_program_path(self):
-        # `load_build_metadata` does not know which test is running, and without it
-        # the build configuration can be different or fail
-        output = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-                self.run_project_targets(["__idedata", "__test"])
-        except ReturnErrorCode as exc:
-            raise UnitTestSuiteError(
-                "Could not load the build metadata\n" + output.getvalue()
-            ) from exc
-        return fs.load_json(
-            os.path.join(
-                self.project_config.get("platformio", "build_dir"),
-                self.test_suite.env_name,
-                "idedata.json",
-            )
+    def load_program_path(self):
+        return load_build_metadata(
+            os.getcwd(),
+            self.test_suite.env_name,
+            build_type="test",
+            cmd_ctx=self.cmd_ctx,
         )["prog_path"]
 
     def start(self, cmd_ctx):

@@ -15,6 +15,7 @@
 import operator
 import os
 import shutil
+from functools import partial
 from multiprocessing import cpu_count
 from time import time
 
@@ -101,6 +102,14 @@ def cli(  # pylint: disable=too-many-positional-arguments
         upload_port = upload_port or port
         monitor_port = monitor_port or port
 
+    # another command can run this one and still need its own custom project config
+    ctx.call_on_close(
+        partial(
+            app.set_session_var,
+            "custom_project_conf",
+            app.get_session_var("custom_project_conf"),
+        )
+    )
     app.set_session_var("custom_project_conf", project_conf)
 
     # find project directory on upper level
@@ -174,9 +183,6 @@ def cli(  # pylint: disable=too-many-positional-arguments
             and len(results) > 1
         ):
             print_processing_summary(results, verbose)
-
-    # Reset custom project config
-    app.set_session_var("custom_project_conf", None)
 
     if command_failed:
         raise exception.ReturnErrorCode(1)
