@@ -68,6 +68,7 @@ PlatformIO Core 7.0 moves PlatformIO Account to sign-in in a web browser, introd
 - Fixed path parsing in [pio ci](https://docs.piolabs.com/reference/cli/pio-ci) on Windows by using OS-native path separators for the `PLATFORMIO_CI_SRC` environment variable ([pull #5514](https://github.com/platformio/platformio-core/pull/5514))
 - Fixed a lost login and settings when several PlatformIO processes (such as those started by an IDE) read and write the PlatformIO state at the same time
 - Fixed an empty error message when the PlatformIO API could not be reached; it now names the cause and the host
+- Fixed `--project-conf` being ignored by [pio check](https://docs.piolabs.com/reference/cli/pio-check) and [pio debug](https://docs.piolabs.com/reference/cli/pio-debug), and by [pio test](https://docs.piolabs.com/reference/cli/pio-test) after the first test: the default `platformio.ini` was used instead
 
 <a id="release-notes-6"></a>
 
