@@ -701,6 +701,16 @@ ProjectOptions = OrderedDict(
                     "and returns results to the standard output"
                 ),
             ),
+            ConfigEnvOption(
+                group="test",
+                name="test_timeout",
+                type=click.IntRange(min=0),
+                description=(
+                    "Stop testing with an error after this number of seconds without "
+                    "output from the test program, 0 turns it off. The default is 30 "
+                    "for embedded platforms and 0 for native ones"
+                ),
+            ),
             # Debug
             ConfigEnvOption(
                 group="debug",

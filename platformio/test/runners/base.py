@@ -12,8 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import contextlib
+import io
+import os
+
 import click
 
+from platformio import fs
 from platformio.exception import ReturnErrorCode
 from platformio.platform.factory import PlatformFactory
 from platformio.test.exception import UnitTestSuiteError
@@ -57,6 +62,7 @@ class TestRunnerBase:
     NAME = None
     EXTRA_LIB_DEPS = None
     TESTCASE_PARSE_RE = None
+    EMBEDDED_TEST_TIMEOUT = 30  # seconds
 
     def __init__(self, test_suite, project_config, options=None):
         self.test_suite = test_suite
@@ -67,6 +73,7 @@ class TestRunnerBase:
             autoinstall=True,
         )
         self.cmd_ctx = None
+        self._is_simulated = None
         self._testing_output_buffer = ""
 
     @property
@@ -82,6 +89,58 @@ class TestRunnerBase:
         return self.options.test_port or self.project_config.get(
             f"env:{self.test_suite.env_name}", "test_port"
         )
+
+    def get_test_timeout(self):
+        timeout = self.project_config.get(
+            f"env:{self.test_suite.env_name}", "test_timeout"
+        )
+        if timeout is not None:
+            return timeout
+        # A native program ends by itself and can be silent until then: its output is
+        # buffered, and doctest prints nothing before the end when all tests pass
+        return self.EMBEDDED_TEST_TIMEOUT if self.platform.is_embedded() else 0
+
+    def is_simulated(self):
+        """Does the development platform run this test in a simulator?"""
+        if self._is_simulated is None:
+            default_program_path = os.path.join(
+                self.project_config.get("platformio", "build_dir"),
+                self.test_suite.env_name,
+                "firmware.elf",
+            )
+            self._is_simulated = bool(
+                self._get_platform_test_command(default_program_path)
+            )
+        return self._is_simulated
+
+    def get_simulator_command(self):
+        return self._get_platform_test_command(self._load_program_path())
+
+    def _get_platform_test_command(self, program_path):
+        return self.platform.get_test_command(
+            self.project_config,
+            self.test_suite.env_name,
+            os.path.abspath(program_path),
+        )
+
+    def _load_program_path(self):
+        # `load_build_metadata` does not know which test is running, and without it
+        # the build configuration can be different or fail
+        output = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                self.run_project_targets(["__idedata", "__test"])
+        except ReturnErrorCode as exc:
+            raise UnitTestSuiteError(
+                "Could not load the build metadata\n" + output.getvalue()
+            ) from exc
+        return fs.load_json(
+            os.path.join(
+                self.project_config.get("platformio", "build_dir"),
+                self.test_suite.env_name,
+                "idedata.json",
+            )
+        )["prog_path"]
 
     def start(self, cmd_ctx):
         # setup command context
@@ -117,7 +176,11 @@ class TestRunnerBase:
         if self.options.without_building:
             return None
         # run "building" once at the "uploading" stage for the embedded target
-        if not self.options.without_uploading and self.platform.is_embedded():
+        if (
+            not self.options.without_uploading
+            and self.platform.is_embedded()
+            and not self.is_simulated()
+        ):
             return None
         click.secho("Building...", bold=True)
         targets = ["__test"]
@@ -135,7 +198,7 @@ class TestRunnerBase:
 
     def stage_uploading(self):
         is_embedded = self.platform.is_embedded()
-        if self.options.without_uploading or not is_embedded:
+        if self.options.without_uploading or not is_embedded or self.is_simulated():
             return None
         click.secho(
             "Building & Uploading..." if is_embedded else "Uploading...", bold=True
@@ -166,6 +229,7 @@ class TestRunnerBase:
             self.project_config.get(
                 f"env:{self.test_suite.env_name}", "test_testing_command"
             ),
+            self.is_simulated(),
         ]
         reader = (
             NativeTestOutputReader(self)

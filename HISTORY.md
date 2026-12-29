@@ -17,6 +17,7 @@ PlatformIO Core 7.0 moves PlatformIO Account to sign-in in a web browser, introd
 - Removed the undocumented `--only-dependencies` option of [pio upgrade](https://docs.piolabs.com/reference/cli/pio-upgrade)
 - [pio home](https://docs.piolabs.com/reference/cli/pio-home) now serves PlatformIO Home at a random session URL on each start, so a bookmarked `http://127.0.0.1:8008/` no longer opens it; open the URL it prints, or choose the session ID with [--session-id](https://docs.piolabs.com/reference/cli/pio-home#cmdoption-pio-home-session-id)
 - Deprecated [PIO Remote](https://docs.piolabs.com/resources/deprecated/pio-remote): it will be discontinued. The `pio remote` commands still work, but `pio --help` no longer lists them
+- [pio test](https://docs.piolabs.com/reference/cli/pio-test) now fails a test on an embedded platform after 30 seconds without output; for longer silent tests, increase the new `test_timeout` option or turn it off with `0`
 
 #### PlatformIO Account
 
@@ -42,6 +43,11 @@ PlatformIO Core 7.0 moves PlatformIO Account to sign-in in a web browser, introd
 
 #### Unit Testing
 
+- Added support for simulators provided by a development platform: with `upload_protocol = renode`, [pio test](https://docs.piolabs.com/reference/cli/pio-test) builds the tests, runs them in Renode and ends by itself, without `test_testing_command` and `--without-uploading`
+- Added the `test_timeout` option: testing stops with an error after this number of seconds without output
+- Fixed tests reported as passed or skipped when the test program ended before the test framework reported the end of testing, or when the serial port could not be opened: they are now errored
+- Fixed [GoogleTest](https://docs.piolabs.com/unit-testing/frameworks/googletest) results missed, and a wrong file name shown for [Unity](https://docs.piolabs.com/unit-testing/frameworks/unity) tests, when a simulator prints a prefix before each line
+- Fixed a simulator that kept running after `pio test` was interrupted or its tests were done
 - Fixed a build error in tests that use [Unity](https://docs.piolabs.com/unit-testing/frameworks/unity) with recent versions of the Zephyr framework, which no longer have the `sys/printk.h` header
 
 #### PlatformIO Home

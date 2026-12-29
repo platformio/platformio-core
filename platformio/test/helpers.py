@@ -13,10 +13,23 @@
 # limitations under the License.
 
 import os
+import re
 from fnmatch import fnmatch
 
 from platformio.test.exception import TestDirNotExistsError
 from platformio.test.result import TestSuite
+
+
+def strip_source_prefix(filename):
+    """Drop the text that a simulator or a logger printed before the file name.
+
+    The file is the longest ending that exists. If there is none, the name is unchanged.
+    """
+    for match in re.finditer(r"\S+", filename):
+        candidate = filename[match.start() :].rstrip()
+        if os.path.isfile(candidate):
+            return candidate
+    return filename
 
 
 def list_test_names(project_config):

@@ -14,16 +14,25 @@
 
 import os
 import shutil
+import signal
+import socket
 import subprocess
 import sys
+import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from platformio import proc
 from platformio.fs import load_json
+from platformio.project.config import ProjectConfig
 from platformio.test.cli import cli as pio_test_cmd
+from platformio.test.exception import UnitTestError, UnitTestTimeoutError
+from platformio.test.helpers import strip_source_prefix
+from platformio.test.runners.readers.serial import SerialTestOutputReader
 from platformio.test.runners.unity import UnityTestRunner
 
 
@@ -595,3 +604,349 @@ def test_googletest_framework(clirunner, tmp_path: Path):
     assert json_report["failure_nums"] == 0
     assert json_report["skipped_nums"] == 1
     assert len(json_report["test_suites"]) == 4
+
+
+SIMULATOR_PREFIX = "[13:12:44.5516] [INFO] usart3: [virt: 0.1ms (+0.1ms)] "
+
+
+@pytest.fixture(name="run_simulator")
+def fixture_run_simulator(clirunner, tmp_path: Path):
+    """Runs `pio test` with a fake simulator, a Python script, and returns the exit
+    code, the output and the JSON report. Nothing is built or uploaded."""
+
+    def _run(script, options="", platform="host"):
+        project_dir = tmp_path / "project"
+        test_dir = project_dir / "test" / "test_a"
+        test_dir.mkdir(parents=True)
+        (test_dir / "t.c").write_text("", encoding="utf8")
+        (project_dir / "simulator.py").write_text(
+            "import sys, time\n"
+            "def out(*lines):\n"
+            f"    for line in lines: print({SIMULATOR_PREFIX!r} + line, flush=True)\n"
+            + script,
+            encoding="utf8",
+        )
+        (project_dir / "platformio.ini").write_text(
+            f"[env:sim]\nplatform = {platform}\nboard = host_one\n"
+            f"test_testing_command =\n    {sys.executable}\n    simulator.py\n{options}\n",
+            encoding="utf8",
+        )
+        report_path = tmp_path / "report.json"
+        result = clirunner.invoke(
+            pio_test_cmd,
+            [
+                "-d",
+                str(project_dir),
+                "--without-building",
+                "--without-uploading",
+                "--json-output-path",
+                str(report_path),
+            ],
+        )
+        return result.exit_code, result.output, load_json(str(report_path))
+
+    return _run
+
+
+@pytest.mark.usefixtures("host_platform")
+@pytest.mark.parametrize(
+    "script", ["", "out('test/test_a/t.c:5:test_one:PASS')"], ids=["none", "half"]
+)
+def test_program_ends_early(run_simulator, script):
+    exit_code, output, report = run_simulator(script)
+    assert exit_code != 0
+    assert report["test_suites"][0]["status"] == "ERRORED"
+    assert "ended before the test framework reported the end" in output
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_custom_runner_without_end(run_simulator, tmp_path: Path):
+    test_dir = tmp_path / "project" / "test"
+    test_dir.mkdir(parents=True)
+    (test_dir / "test_custom_runner.py").write_text(
+        """
+from platformio.public import TestCase, TestRunnerBase, TestStatus
+
+class CustomTestRunner(TestRunnerBase):
+    def on_testing_line_output(self, line):
+        self.test_suite.add_case(TestCase(name="one", status=TestStatus.PASSED))
+""",
+        encoding="utf8",
+    )
+    exit_code, output, report = run_simulator("out('done')", "test_framework = custom")
+    assert exit_code == 0
+    assert report["test_suites"][0]["status"] == "PASSED"
+    assert "Warning! The test program ended before" in output
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_error_in_custom_runner(run_simulator, tmp_path: Path):
+    test_dir = tmp_path / "project" / "test"
+    test_dir.mkdir(parents=True)
+    (test_dir / "test_custom_runner.py").write_text(
+        """
+from platformio.public import TestRunnerBase
+
+class CustomTestRunner(TestRunnerBase):
+    def on_testing_line_output(self, line):
+        raise ValueError("Unknown line")
+""",
+        encoding="utf8",
+    )
+    exit_code, output, _ = run_simulator(
+        "out('one')\ntime.sleep(60)", "test_framework = custom"
+    )
+    assert exit_code != 0
+    assert "Unknown line" in output
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_output_timeout(run_simulator):
+    started_at = time.monotonic()
+    exit_code, output, report = run_simulator(
+        # the time counts from the last output
+        "for _ in range(4):\n"
+        "    time.sleep(0.5)\n"
+        "    out('test/test_a/t.c:5:test_one:PASS')\n"
+        "time.sleep(60)",
+        "test_timeout = 1",
+    )
+    assert 3 <= time.monotonic() - started_at < 30
+    assert exit_code != 0
+    assert report["test_suites"][0]["testcase_nums"] == 5
+    assert report["test_suites"][0]["status"] == "ERRORED"
+    assert "`test_timeout`" in output
+
+
+@pytest.mark.parametrize(
+    "option,embedded,timeout",
+    [("", True, 30), ("", False, 0), ("0", True, 0), ("5", False, 5)],
+)
+def test_default_output_timeout(tmp_path: Path, option, embedded, timeout):
+    config_path = tmp_path / "platformio.ini"
+    config_path.write_text(
+        "[env:x]\n" + (f"test_timeout = {option}" if option else ""), encoding="utf8"
+    )
+    runner = UnityTestRunner.__new__(UnityTestRunner)
+    runner.project_config = ProjectConfig(str(config_path))
+    runner.test_suite = SimpleNamespace(env_name="x")
+    runner.platform = SimpleNamespace(is_embedded=lambda: embedded)
+    assert runner.get_test_timeout() == timeout
+
+
+class SerialRunnerStub:
+    def __init__(self, timeout=1):
+        self.output = b""
+        self.timeout = timeout
+        self.options = SimpleNamespace(monitor_rts=None, monitor_dtr=None, no_reset=1)
+        self.test_suite = SimpleNamespace(is_finished=lambda: b"END" in self.output)
+
+    def get_test_speed(self):
+        return 115200
+
+    def get_test_timeout(self):
+        return self.timeout
+
+    def on_testing_data_output(self, data):
+        self.output += data
+
+
+def test_serial_reader(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        monkeypatch.setattr(
+            SerialTestOutputReader,
+            "resolve_test_port",
+            lambda _: f"socket://127.0.0.1:{port}",
+        )
+        # connections wait in the backlog of the server
+        runner = SerialRunnerStub()
+        with pytest.raises(UnitTestTimeoutError, match="test_timeout"):
+            SerialTestOutputReader(runner).begin()
+        server.accept()[0].close()
+
+        reader_done = threading.Event()
+
+        def _send():
+            with server.accept()[0] as conn:
+                for chunk in (b"one", b"two", b"END"):
+                    time.sleep(0.6)
+                    conn.sendall(chunk)
+                reader_done.wait(10)
+
+        thread = threading.Thread(target=_send)
+        thread.start()
+        SerialTestOutputReader(runner).begin()
+        reader_done.set()
+        thread.join()
+        assert runner.output == b"onetwoEND"
+
+    # nothing listens on this port any more
+    with pytest.raises(UnitTestError, match="Could not open port"):
+        SerialTestOutputReader(runner).begin()
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_unity_source_after_prefix(run_simulator):
+    exit_code, output, report = run_simulator(
+        "out('test/test_a/t.c:5:test_one:PASS', 'missing.c:7:test_two:PASS',"
+        " '2 Tests 0 Failures 0 Ignored')"
+    )
+    assert exit_code == 0
+    assert "\ntest/test_a/t.c:5: test_one" in output
+    cases = report["test_suites"][0]["test_cases"]
+    assert cases[0]["source"] == {"file": "test/test_a/t.c", "line": 5}
+    assert cases[1]["name"] == "test_two"
+
+
+def test_strip_source_prefix(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    test_dir = tmp_path / "my dir"
+    test_dir.mkdir()
+    (test_dir / "t.c").write_text("", encoding="utf8")
+    assert strip_source_prefix(" 0.1ms] my dir/t.c") == "my dir/t.c"
+    assert strip_source_prefix("my dir/t.c") == "my dir/t.c"
+    assert strip_source_prefix(f"a b {test_dir / 't.c'}") == str(test_dir / "t.c")
+    assert strip_source_prefix("any dir/missing.c") == "any dir/missing.c"
+    match = UnityTestRunner.TESTCASE_PARSE_RE.search(r"uart: C:\a b\t.c:5:one:PASS")
+    assert match.group("source_file") == r"C:\a b\t.c"
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_googletest_after_prefix(run_simulator):
+    exit_code, _, report = run_simulator(
+        "out('[ RUN      ] Foo.A', '[       OK ] Foo.A (0 ms)',"
+        " '[ RUN      ] Foo.B', 'test/test_a/t.c:3: Failure',"
+        " '[  FAILED  ] Foo.B (0 ms)',"
+        " '[----------] Global test environment tear-down')",
+        "test_framework = googletest",
+    )
+    assert exit_code != 0
+    passed, failed = report["test_suites"][0]["test_cases"]
+    assert (passed["name"], passed["status"]) == ("Foo.A", "PASSED")
+    assert not passed["source"]
+    assert (failed["name"], failed["status"]) == ("Foo.B", "FAILED")
+    assert failed["source"] == {"file": "test/test_a/t.c", "line": 3}
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_googletest_without_tests(run_simulator):
+    exit_code, _, report = run_simulator(
+        "out('[==========] 0 tests from 0 test suites ran. (0 ms total)')",
+        "test_framework = googletest",
+    )
+    assert exit_code == 0
+    assert report["test_suites"][0]["status"] == "SKIPPED"
+
+
+@pytest.mark.usefixtures("host_platform")
+def test_doctest_unknown_failure(run_simulator):
+    exit_code, output, _ = run_simulator(
+        "out('=' * 79, 't.c:3:', 'TEST CASE:  a', '',"
+        " 't.c:3: ERROR: CHECK( 1 == 2 ) is NOT correct!', '=' * 79,"
+        " '[doctest] Status: FAILURE!')\ntime.sleep(60)",
+        "test_framework = doctest",
+    )
+    assert exit_code != 0
+    assert "doctest reported a failure" in output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.usefixtures("host_platform")
+@pytest.mark.parametrize("signum", ["SIGINT", "SIGTERM", None])
+def test_simulator_does_not_stay(tmp_path: Path, signum):
+    # the simulator is a child of a wrapper script, and ignores Ctrl+C
+    (tmp_path / "test" / "test_a").mkdir(parents=True)
+    (tmp_path / "wrapper.py").write_text(
+        "import subprocess, sys\nsubprocess.run([sys.executable, 'simulator.py'])",
+        encoding="utf8",
+    )
+    end = "" if signum else "print('0 Tests 0 Failures 0 Ignored', flush=True)\n"
+    (tmp_path / "simulator.py").write_text(
+        "import os, signal, time\n"
+        "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+        f"open('tmp', 'w').write(str(os.getpid()))\nos.rename('tmp', 'pid')\n{end}"
+        "time.sleep(120)",
+        encoding="utf8",
+    )
+    (tmp_path / "platformio.ini").write_text(
+        "[env:sim]\nplatform = host\nboard = host_one\n"
+        f"test_testing_command =\n    {sys.executable}\n    wrapper.py\n",
+        encoding="utf8",
+    )
+    with subprocess.Popen(
+        [sys.executable, "-m", "platformio", "test"]
+        + ["--without-building", "--without-uploading"],
+        cwd=tmp_path,
+    ) as process:
+        pid_path = tmp_path / "pid"
+        deadline = time.monotonic() + 60
+        while not pid_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if signum:
+            time.sleep(0.5)
+            process.send_signal(getattr(signal, signum))
+        return_code = process.wait(60)
+    assert bool(return_code) == bool(signum)
+    time.sleep(0.5)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_path.read_text(encoding="utf8")), 0)
+
+
+@pytest.mark.registry
+@pytest.mark.usefixtures("host_platform")
+@pytest.mark.parametrize("custom_command", [False, True])
+def test_platform_simulator(
+    clirunner, validate_cliresult, tmp_path: Path, custom_command
+):
+    test_dir = tmp_path / "test" / "test_a"
+    test_dir.mkdir(parents=True)
+    (test_dir / "unity_config.h").write_text(
+        "#include <stdio.h>\n#define UNITY_OUTPUT_CHAR(c) putchar(c)\n",
+        encoding="utf8",
+    )
+    (test_dir / "t.c").write_text(
+        """
+#include <unity.h>
+void setUp(void) {}
+void tearDown(void) {}
+void test_one(void) { TEST_ASSERT_EQUAL(1, 1); }
+int main(void) { UNITY_BEGIN(); RUN_TEST(test_one); return UNITY_END(); }
+""",
+        encoding="utf8",
+    )
+    # runs the program, and like a real simulator does not end by itself
+    (tmp_path / "simulator.py").write_text(
+        "import subprocess, sys, time\n"
+        "print(sys.argv[1:], flush=True)\n"
+        "subprocess.run(sys.argv[1:2], check=True)\n"
+        "time.sleep(120)",
+        encoding="utf8",
+    )
+    (tmp_path / "custom.py").write_text(
+        "print('t.c:1:test_custom:PASS')\nprint('1 Tests 0 Failures 0 Ignored')",
+        encoding="utf8",
+    )
+    (tmp_path / "rename.py").write_text(
+        "Import('env')\nenv.Replace(PROGNAME='renamed')", encoding="utf8"
+    )
+    # the "host" platform has no "upload" target: an upload would be an error
+    (tmp_path / "platformio.ini").write_text(
+        "[env:sim]\nplatform = host\nboard = host_one\n"
+        "upload_protocol = simulator\nextra_scripts = pre:rename.py\n"
+        + (
+            f"test_testing_command =\n    {sys.executable}\n    custom.py\n"
+            if custom_command
+            else ""
+        ),
+        encoding="utf8",
+    )
+    result = clirunner.invoke(pio_test_cmd, ["-d", str(tmp_path), "-vv"])
+    validate_cliresult(result)
+    assert "Uploading" not in result.output
+    assert "Checking size" in result.output
+    if custom_command:
+        assert "test_custom:PASS" in result.output
+    else:
+        assert "test_one:PASS" in result.output
+        assert os.path.join(".pio", "build", "sim", "renamed") in result.output

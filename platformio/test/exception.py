@@ -30,3 +30,11 @@ class TestDirNotExistsError(UnitTestError, UserSideException):
 
 class UnitTestSuiteError(UnitTestError):
     pass
+
+
+class UnitTestTimeoutError(UnitTestError):
+    MESSAGE = (
+        "No output from the test program for {0} seconds. Use `pio test -v` to see "
+        "its output. If a test needs more time, increase the `test_timeout` option "
+        "in `platformio.ini` (0 turns it off)."
+    )
