@@ -950,3 +950,34 @@ int main(void) { UNITY_BEGIN(); RUN_TEST(test_one); return UNITY_END(); }
     else:
         assert "test_one:PASS" in result.output
         assert os.path.join(".pio", "build", "sim", "renamed") in result.output
+
+
+@pytest.mark.registry
+@pytest.mark.usefixtures("host_platform")
+def test_platform_simulator_installed_by_build(
+    clirunner, validate_cliresult, tmp_path: Path
+):
+    package_dir = tmp_path / "tool-host-simulator"
+    package_dir.mkdir()
+    (package_dir / "package.json").write_text(
+        '{"name": "tool-host-simulator", "version": "1.0.0"}', encoding="utf8"
+    )
+    (package_dir / "simulator.py").write_text(
+        "print('t.c:1:test_one:PASS')\nprint('1 Tests 0 Failures 0 Ignored')",
+        encoding="utf8",
+    )
+    project_dir = tmp_path / "project"
+    test_dir = project_dir / "test" / "test_a"
+    test_dir.mkdir(parents=True)
+    (test_dir / "t.c").write_text("int main(void) { return 0; }", encoding="utf8")
+    (test_dir / "unity_config.h").write_text("", encoding="utf8")
+    (project_dir / "platformio.ini").write_text(
+        "[env:sim]\nplatform = host\nboard = host_one\n"
+        "upload_protocol = packaged-simulator\n"
+        f"platform_packages = tool-host-simulator @ file://{package_dir}\n",
+        encoding="utf8",
+    )
+    result = clirunner.invoke(pio_test_cmd, ["-d", str(project_dir), "-v"])
+    validate_cliresult(result)
+    assert "tool-host-simulator@1.0.0 has been installed" in result.output
+    assert "test_one:PASS" in result.output
