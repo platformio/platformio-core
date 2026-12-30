@@ -22,6 +22,7 @@ import pytest
 from platformio.compat import IS_WINDOWS
 from platformio.package.manifest import parser
 from platformio.package.manifest.schema import ManifestSchema, ManifestValidationError
+from platformio.package.meta import PackageCompatibility
 
 
 def test_library_json_parser():
@@ -574,6 +575,38 @@ includes=MozziGuts.h
             "homepage": "https://sensorium.github.io/Mozzi/",
         },
     )
+
+
+@pytest.mark.parametrize(
+    "architectures, platforms",
+    [
+        ("mbed_portenta", ["ststm32"]),
+        (" mbed_portenta , samd ", ["ststm32", "atmelsam"]),
+        ("stm32,mbed_portenta,mbed_portenta", ["ststm32"]),
+        ("mbed_portenta,*", ["*"]),
+        ("*,mbed_portenta", ["*"]),
+        (
+            "mbed,samd,esp8266,mbed_nano,mbed_portenta,mbed_nicla,esp32,"
+            "mbed_opta,mbed_giga,renesas_portenta,renesas_uno,mbed_edge",
+            ["atmelsam", "espressif8266", "ststm32", "espressif32"],
+        ),
+    ],
+)
+def test_library_properties_portenta_architecture(architectures, platforms):
+    # Includes the architecture list from ArduinoIoTCloud 1.13.0 (#4814).
+    raw_data = parser.LibraryPropertiesManifestParser(
+        "name=ArduinoIoTCloud\nversion=1.13.0\nsentence=Arduino IoT Cloud\n"
+        "architectures=" + architectures
+    ).as_dict()
+    data = ManifestSchema().load_manifest(raw_data)
+    assert data["platforms"] == platforms
+    assert PackageCompatibility(platforms="ststm32").is_compatible(
+        PackageCompatibility(platforms=data["platforms"])
+    )
+    if "*" not in platforms:
+        assert not PackageCompatibility(platforms="atmelavr").is_compatible(
+            PackageCompatibility(platforms=data["platforms"])
+        )
 
 
 def test_platform_json_schema(fake_registry):  # pylint: disable=unused-argument

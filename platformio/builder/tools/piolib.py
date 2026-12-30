@@ -355,6 +355,15 @@ class LibBuilderBase:
     def get_implicit_includes(  # pylint: disable=too-many-branches
         self, search_files=None
     ):
+        def _library_priority(lb):
+            if lb.is_dependent:
+                return 0
+            if not lb.is_platforms_compatible(self.env["PIOPLATFORM"]):
+                return 3
+            # pylint: disable=protected-access
+            platforms = lb._manifest.get("platforms") or []
+            return 1 if self.env["PIOPLATFORM"] in platforms else 2
+
         # all include directories
         if not LibBuilderBase._INCLUDE_DIRS_CACHE:
             LibBuilderBase._INCLUDE_DIRS_CACHE = [
@@ -363,7 +372,12 @@ class LibBuilderBase:
                     self.envorigin, "$PROJECT_DIR", export_projenv=False
                 ).get_include_dirs()
             ]
-            for lb in self.env.GetLibBuilders():
+            lib_builders = self.env.GetLibBuilders()
+            if self.lib_compat_mode != "off":
+                # Prefer a platform match over a generic or incompatible library
+                # for shared headers. Keep selected dependencies first.
+                lib_builders = sorted(lib_builders, key=_library_priority)
+            for lb in lib_builders:
                 LibBuilderBase._INCLUDE_DIRS_CACHE.extend(
                     [self.env.Dir(d) for d in lb.get_include_dirs()]
                 )
