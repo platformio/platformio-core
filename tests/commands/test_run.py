@@ -362,6 +362,39 @@ projenv.Append(CPPDEFINES=[
     assert "MACRO_4=<Special chars: ',(,),[,],:>" in result.output
 
 
+def test_decimal_macro_values(clirunner, validate_cliresult, tmp_path: Path):
+    project_dir = tmp_path / "project"
+    src_dir = project_dir / "src"
+    src_dir.mkdir(parents=True)
+    (src_dir / "main.c").write_text("""
+#include <stdio.h>
+#define STR_(x) #x
+#define STR(x) STR_(x)
+
+int main(void) {
+    printf("VERSION=<%s>\\n", STR(VERSION));
+    printf("PRECISE=<%s>\\n", STR(PRECISE));
+    printf("RATIO=<%s>\\n", STR(RATIO));
+    return(0);
+}
+""")
+    (project_dir / "platformio.ini").write_text("""
+[env:native]
+platform = native
+build_flags =
+    -D VERSION=1.10
+    -DPRECISE=16777216.123456789012
+    -DRATIO=1.5
+    """)
+    result = clirunner.invoke(
+        cmd_run, ["--project-dir", str(project_dir), "-t", "exec"]
+    )
+    validate_cliresult(result)
+    assert "VERSION=<1.10>" in result.output
+    assert "PRECISE=<16777216.123456789012>" in result.output
+    assert "RATIO=<1.5>" in result.output
+
+
 def test_ldf(clirunner, validate_cliresult, tmp_path: Path):
     project_dir = tmp_path / "project"
 
