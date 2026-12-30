@@ -34,13 +34,13 @@ class PackageManagerSymlinkMixin:
         pkg_dir = spec.uri[10:]
         if not os.path.isabs(pkg_dir):
             pkg_dir = os.path.normpath(os.path.join(data["cwd"], pkg_dir))
-        return (pkg_dir if os.path.isdir(pkg_dir) else None, spec)
+        return (os.path.realpath(pkg_dir) if os.path.isdir(pkg_dir) else None, spec)
 
     def get_symlinked_package(self, path):
         pkg_dir, spec = self.resolve_symlink(path)
         if not pkg_dir:
             return None
-        pkg = PackageItem(os.path.realpath(pkg_dir))
+        pkg = PackageItem(pkg_dir)
         if not pkg.metadata:
             pkg.metadata = self.build_metadata(pkg.path, spec)
         return pkg
