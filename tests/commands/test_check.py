@@ -25,6 +25,8 @@ import pytest
 from platformio import fs
 from platformio.check.cli import cli as cmd_check
 from platformio.check.tools import base as check_base
+from platformio.check.tools.cppcheck import CppcheckCheckTool
+from platformio.project.config import ProjectConfig
 from platformio.project.helpers import load_build_metadata
 
 # the check tools and the "native" dev-platform
@@ -291,6 +293,33 @@ def test_check_bad_flag_passed(clirunner, check_dir):
     )
     assert result.exit_code != 0
     assert count_defects(result.output) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "diagnostic_id,message,failed",
+    [
+        ("internalError", "Checking file failed: Failed to execute addon", True),
+        ("arrayIndexOutOfBounds", "Array index is out of bounds", False),
+    ],
+)
+def test_cppcheck_internal_diagnostic_status(
+    tmp_path, monkeypatch, diagnostic_id, message, failed
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(check_base, "load_build_metadata", lambda *_: {})
+    config_file = tmp_path / "platformio.ini"
+    config_file.write_text(DEFAULT_CONFIG, encoding="utf-8")
+    tool = CppcheckCheckTool(
+        str(tmp_path), ProjectConfig(str(config_file)), "native", {}
+    )
+
+    tool.on_tool_output(
+        f"severity=error<&PIO&>message={message}<&PIO&>file=src/main.c<&PIO&>"
+        f"line=1<&PIO&>column=1<&PIO&>callstack=<&PIO&>cwe=0<&PIO&>id={diagnostic_id}"
+    )
+
+    assert tool._bad_input is failed  # pylint: disable=protected-access
+    assert [defect.id for defect in tool.get_defects()] == [diagnostic_id]
 
 
 @pytest.mark.usefixtures("native_metadata")
