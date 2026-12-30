@@ -215,7 +215,8 @@ def ParseFlagsExtended(env, flags):  # pylint: disable=too-many-branches
             value = value.replace('"', '\\"')
         elif value.isdigit():
             value = int(value)
-        elif value.replace(".", "", 1).isdigit():
+        # keep the text of a decimal that changes when cast (e.g., 1.10)
+        elif value.replace(".", "", 1).isdigit() and str(float(value)) == value:
             value = float(value)
         cppdefines.append((name, value))
     result["CPPDEFINES"] = cppdefines
