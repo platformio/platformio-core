@@ -49,7 +49,9 @@ def ConfigureTestTarget(env):
         )
 
     if "compiledb" in COMMAND_LINE_TARGETS and "PIOTEST_RUNNING_NAME" not in env:
-        # Include all test suites in the compilation database
+        # Include every test suite in the compilation database for editor
+        # tooling, even suites excluded from test runs by test_filter or
+        # test_ignore.
         env.Append(PIOTEST_SRC_FILTER=["+<test_*>"])
         test_dir = env.subst("$PROJECT_TEST_DIR")
         if os.path.isdir(test_dir):

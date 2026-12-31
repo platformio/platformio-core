@@ -82,6 +82,38 @@ def test_compiledb_includes_test_sources(clirunner, validate_cliresult, tmpdir):
     assert "test/test_calc" in command, command
 
 
+def test_compiledb_includes_filtered_out_test_suites(
+    clirunner, validate_cliresult, tmpdir
+):
+    _make_project(tmpdir)
+    tmpdir.join("platformio.ini").write("""
+[env:native]
+platform = native
+test_filter = test_*
+test_ignore = test_excluded
+""")
+    tmpdir.join("test").mkdir("test_excluded").join("excluded.c").write("""
+#include <unity.h>
+
+void test_excluded(void) { TEST_ASSERT_EQUAL_INT(1, 1); }
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_excluded);
+    return UNITY_END();
+}
+""")
+    result = clirunner.invoke(
+        cmd_run, ["--project-dir", str(tmpdir), "-t", "compiledb"]
+    )
+    validate_cliresult(result)
+
+    entries = _compiledb_entries(tmpdir)
+    files = [_normalize(entry["file"]) for entry in entries]
+    assert any(path.endswith("test/test_calc/test_add.c") for path in files), files
+    assert any(path.endswith("test/test_excluded/excluded.c") for path in files), files
+
+
 def test_compiledb_without_tests_unchanged(clirunner, validate_cliresult, tmpdir):
     _make_project(tmpdir, with_tests=False)
     result = clirunner.invoke(
