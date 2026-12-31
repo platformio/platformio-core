@@ -34,9 +34,9 @@ def is_bytes(x):
     return isinstance(x, (bytes, memoryview, bytearray))
 
 
-def is_terminal():
+def is_terminal(stream=None):
     try:
-        return sys.stdout.isatty()
+        return (stream or sys.stdout).isatty()
     except Exception:  # pylint: disable=broad-except
         return False
 

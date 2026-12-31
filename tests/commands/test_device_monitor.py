@@ -105,15 +105,60 @@ def test_absolute_project_dir_passthrough(
     assert captured["project_dir"] == os.path.realpath(str(tmpdir))
 
 
+def _fake_tty_stream(isatty):
+    stream = MagicMock()
+    stream.isatty.return_value = isatty
+    return stream
+
+
+def _patch_terminal_internals(monkeypatch):
+    # Stub the collaborators `new_terminal()` uses after the TTY guard so the
+    # test can focus on the guard itself without opening a real port.
+    def fake_terminal(*args, **kwargs):  # pylint: disable=unused-argument
+        term = MagicMock()
+        term.tx_transformations = []
+        term.rx_transformations = []
+        return term
+
+    monkeypatch.setattr("platformio.device.monitor.terminal.Terminal", fake_terminal)
+    monkeypatch.setattr(
+        "platformio.device.monitor.terminal.new_serial_instance",
+        lambda options: MagicMock(),  # pylint: disable=unused-argument
+    )
+
+
 def test_new_terminal_rejects_non_tty_stdin(monkeypatch):
     # Regression test for https://github.com/platformio/platformio-core/issues/5113
     # `pio device monitor` used to crash with a raw termios traceback
     # ("Inappropriate ioctl for device") whenever stdin was piped instead of
     # a real terminal, e.g. `echo "" | pio device monitor`. It should fail
     # with a clear, actionable error instead.
-    fake_stdin = MagicMock()
-    fake_stdin.isatty.return_value = False
-    monkeypatch.setattr(sys, "stdin", fake_stdin)
+    monkeypatch.setattr(sys, "stdin", _fake_tty_stream(False))
+    # prove the guard looks at stdin, not stdout (issue #5551)
+    monkeypatch.setattr(sys, "stdout", _fake_tty_stream(True))
 
     with pytest.raises(UserSideException, match="interactive terminal"):
         new_terminal({})
+
+
+def test_new_terminal_starts_with_tty_stdin_and_piped_stdout(monkeypatch):
+    # Regression test for https://github.com/platformio/platformio-core/issues/5551
+    # `pio device monitor --port loop:// | cat` used to be rejected because
+    # the TTY guard checked `sys.stdout`, which is not a TTY when the output
+    # is piped. Only piped/redirected *input* must be rejected; the monitor
+    # should start and keep writing to the pipe.
+    monkeypatch.setattr(sys, "stdin", _fake_tty_stream(True))
+    monkeypatch.setattr(sys, "stdout", _fake_tty_stream(False))
+    _patch_terminal_internals(monkeypatch)
+
+    options = {
+        "echo": False,
+        "eol": "CRLF",
+        "filters": [],
+        "exit_char": 3,
+        "menu_char": 20,
+        "raw": False,
+        "encoding": "UTF-8",
+    }
+
+    assert new_terminal(options) is not None

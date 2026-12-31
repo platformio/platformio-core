@@ -100,7 +100,7 @@ def start_terminal(options):
 
 
 def new_terminal(options):
-    if not is_terminal():
+    if not is_terminal(sys.stdin):
         raise UserSideException(
             "`pio device monitor` requires an interactive terminal on stdin "
             "and cannot run with piped or redirected input. If you're "
