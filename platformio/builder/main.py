@@ -205,7 +205,12 @@ env.AddPreAction(
 )
 
 AlwaysBuild(env.Alias("__debug", DEFAULT_TARGETS))
-AlwaysBuild(env.Alias("__test", DEFAULT_TARGETS))
+if "compiledb" in COMMAND_LINE_TARGETS:
+    # A compilation database only needs to scan sources, not link a program.
+    # Keep `__test` as a valid target without pulling in the default build.
+    env.Alias("__test", [])
+else:
+    AlwaysBuild(env.Alias("__test", DEFAULT_TARGETS))
 
 env.ProcessDelayedActions()
 

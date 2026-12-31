@@ -24,6 +24,7 @@ import sys
 import click
 import SCons.Scanner  # pylint: disable=import-error
 from SCons.Script import ARGUMENTS  # pylint: disable=import-error
+from SCons.Script import COMMAND_LINE_TARGETS  # pylint: disable=import-error
 from SCons.Script import DefaultEnvironment  # pylint: disable=import-error
 
 from platformio import exception, fs
@@ -41,6 +42,8 @@ from platformio.package.manifest.parser import (
 )
 from platformio.package.meta import PackageCompatibility, PackageItem, PackageSpec
 from platformio.project.options import ProjectOptions
+from platformio.test.exception import TestDirNotExistsError
+from platformio.test.helpers import list_test_names
 
 
 class LibBuilderFactory:
@@ -932,11 +935,16 @@ class ProjectAsLibBuilder(LibBuilderBase):
     def get_search_files(self):
         items = []
         build_type = self.env["BUILD_TYPE"]
+        include_tests = "test" in build_type or bool(self.env.get("PIOTEST_SRC_FILTER"))
         # project files
-        if "test" not in build_type or self.env.GetProjectOption("test_build_src"):
+        if (
+            "test" not in build_type
+            or self.env.GetProjectOption("test_build_src")
+            or "compiledb" in COMMAND_LINE_TARGETS
+        ):
             items.extend(super().get_search_files())
         # test files
-        if "test" in build_type:
+        if include_tests:
             items.extend(
                 [
                     os.path.join("$PROJECT_TEST_DIR", item)
@@ -1190,7 +1198,13 @@ def ConfigureProjectLibBuilder(env):
 
     project = ProjectAsLibBuilder(env, "$PROJECT_DIR")
 
-    if "test" in env["BUILD_TYPE"]:
+    include_tests = "test" in env["BUILD_TYPE"]
+    if not include_tests and "compiledb" in COMMAND_LINE_TARGETS:
+        try:
+            include_tests = bool(list_test_names(env.GetProjectConfig()))
+        except TestDirNotExistsError:
+            pass
+    if include_tests:
         project.env.ConfigureTestTarget()
 
     ldf_mode = LibBuilderBase.lib_ldf_mode.fget(project)  # pylint: disable=no-member

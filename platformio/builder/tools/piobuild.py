@@ -164,19 +164,30 @@ def ProcessProjectDeps(env):
         }
     )
 
-    if "test" in env["BUILD_TYPE"]:
+    build_tests = "test" in env["BUILD_TYPE"] or bool(
+        "compiledb" in COMMAND_LINE_TARGETS and plb.env.get("PIOTEST_SRC_FILTER")
+    )
+    if build_tests:
         build_files_before_nums = len(env.get("PIOBUILDFILES", []))
         plb.env.BuildSources(
             "$BUILD_TEST_DIR", "$PROJECT_TEST_DIR", "$PIOTEST_SRC_FILTER"
         )
-        if len(env.get("PIOBUILDFILES", [])) - build_files_before_nums < 1:
+        if (
+            len(env.get("PIOBUILDFILES", [])) - build_files_before_nums < 1
+            and "test" in env["BUILD_TYPE"]
+            and "compiledb" not in COMMAND_LINE_TARGETS
+        ):
             sys.stderr.write(
                 "Error: Nothing to build. Please put your test suites "
                 "to the '%s' folder\n" % env.subst("$PROJECT_TEST_DIR")
             )
             env.Exit(1)
 
-    if "test" not in env["BUILD_TYPE"] or env.GetProjectOption("test_build_src"):
+    if (
+        "test" not in env["BUILD_TYPE"]
+        or env.GetProjectOption("test_build_src")
+        or "compiledb" in COMMAND_LINE_TARGETS
+    ):
         plb.env.BuildSources(
             "$BUILD_SRC_DIR", "$PROJECT_SRC_DIR", env.get("SRC_FILTER")
         )
