@@ -38,7 +38,7 @@ from platformio.run.cli import cli as cmd_run
 from platformio.test.cli import cli as test_cmd
 
 
-@click.group("remote", short_help="Remote Development")
+@click.group("remote", short_help="Remote Development", hidden=True)
 @click.option("-a", "--agent", multiple=True)
 @click.pass_context
 def cli(ctx, agent):

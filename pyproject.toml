@@ -82,7 +82,7 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://platformio.org"
+Homepage = "https://piolabs.com"
 
 [project.scripts]
 platformio = "platformio.__main__:main"

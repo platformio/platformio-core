@@ -1,0 +1,27 @@
+{
+  "name": "host",
+  "title": "Host",
+  "description": "Builds for boards with the compiler of the host: a stand-in for an embedded dev-platform",
+  "version": "1.0.0",
+  "engines": {
+    "platformio": "^6"
+  },
+  "frameworks": {
+    "arduino": {
+      "package": "framework-host",
+      "script": "builder/arduino.py"
+    }
+  },
+  "packages": {
+    "framework-host": {
+      "type": "framework",
+      "optional": true,
+      "version": "*"
+    },
+    "tool-host-uploader": {
+      "type": "uploader",
+      "optional": true,
+      "version": "*"
+    }
+  }
+}

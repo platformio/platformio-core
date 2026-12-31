@@ -300,7 +300,7 @@ maintainer=Rocket Scream Electronics
     assert "keywords" not in data
 
 
-def test_library_json_schema():
+def test_library_json_schema(fake_registry):  # pylint: disable=unused-argument
     contents = """
 {
   "name": "ArduinoJson",
@@ -576,7 +576,7 @@ includes=MozziGuts.h
     )
 
 
-def test_platform_json_schema():
+def test_platform_json_schema(fake_registry):  # pylint: disable=unused-argument
     contents = """
 {
   "name": "atmelavr",
@@ -707,6 +707,12 @@ def test_package_json_schema():
         '{"system": "darwin_x86_64"}', parser.ManifestFileType.PACKAGE_JSON
     )
     assert mp.as_dict()["system"] == ["darwin_x86_64"]
+
+    # legacy "url"
+    mp = parser.ManifestParserFactory.new(
+        '{"url": "https://example.com"}', parser.ManifestFileType.PACKAGE_JSON
+    )
+    assert mp.as_dict() == {"homepage": "https://example.com"}
 
     # shortcut repository syntax (npm-style)
     contents = """
@@ -868,7 +874,7 @@ def test_parser_from_archive(tmpdir_factory):
     assert data["name"] == "library.json"
 
 
-def test_broken_schemas():
+def test_broken_schemas(fake_registry):  # pylint: disable=unused-argument
     # missing required field
     with pytest.raises(
         ManifestValidationError, match=("Invalid semantic versioning format")

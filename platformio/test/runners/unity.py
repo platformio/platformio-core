@@ -20,6 +20,7 @@ from pathlib import Path
 import click
 
 from platformio.test.exception import UnitTestSuiteError
+from platformio.test.helpers import strip_source_prefix
 from platformio.test.result import TestCase, TestCaseSource, TestStatus
 from platformio.test.runners.base import TestRunnerBase
 from platformio.util import strip_ansi_codes
@@ -32,7 +33,7 @@ class UnityTestRunner(TestRunnerBase):
     # test/test_foo.cpp:44:test_function_foo:FAIL: Expected 32 Was 33
     # test/group/test_foo/test_main.cpp:5:test::dummy:FAIL: Expression Evaluated To FALSE
     TESTCASE_PARSE_RE = re.compile(
-        r"(?P<source_file>[^:]+):(?P<source_line>\d+):(?P<name>[^\s]+):"
+        r"(?P<source_file>(?:[A-Za-z]:[\\/])?[^:]+):(?P<source_line>\d+):(?P<name>[^\s]+):"
         r"(?P<status>PASS|IGNORE|FAIL)(:\s*(?P<message>.+)$)?"
     )
 
@@ -164,7 +165,11 @@ void unityOutputComplete(void) { }
         ),
         zephyr=dict(
             code="""
-#include <sys/printk.h>
+#if __has_include(<zephyr/sys/printk.h>)
+#include <zephyr/sys/printk.h>
+#else
+#include <sys/printk.h> /* Zephyr < 3.1 */
+#endif
 void unityOutputStart(unsigned long baudrate) { (void) baudrate; }
 void unityOutputChar(unsigned int c) { printk("%c", c); }
 void unityOutputFlush(void) { }
@@ -287,7 +292,8 @@ void unityOutputComplete(void) { unittest_uart_end(); }
         source = None
         if "source_file" in data:
             source = TestCaseSource(
-                filename=data["source_file"], line=int(data.get("source_line"))
+                filename=strip_source_prefix(data["source_file"]),
+                line=int(data.get("source_line")),
             )
         return TestCase(
             name=data.get("name").strip(),

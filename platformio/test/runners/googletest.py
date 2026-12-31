@@ -17,6 +17,7 @@ import re
 
 import click
 
+from platformio.test.helpers import strip_source_prefix
 from platformio.test.result import TestCase, TestCaseSource, TestStatus
 from platformio.test.runners.base import TestRunnerBase
 
@@ -26,7 +27,7 @@ class GoogletestTestCaseParser:
     # [ RUN      ] FooTest.Bar
     # ...
     # [  FAILED  ] FooTest.Bar (0 ms)
-    STATUS__NAME_RE = r"^\[\s+(?P<status>[A-Z]+)\s+\]\s+(?P<name>[^\(\s]+)"
+    STATUS__NAME_RE = r"\[\s+(?P<status>[A-Z]+)\s+\]\s+(?P<name>[^\(\s]+)"
 
     # Examples:
     # [ RUN      ] FooTest.Bar
@@ -62,15 +63,14 @@ class GoogletestTestCaseParser:
 
     def _parse_status_and_name(self, line):
         result = (None, None)
-        line = line.strip()
-        if not line.startswith("["):
-            return result
         match = re.search(self.STATUS__NAME_RE, line)
         if not match:
             return result
         return match.group("status"), match.group("name")
 
     def _parse_source_and_message(self, stdout):
+        # stdout begins with the "[ RUN" line
+        has_prefix = not re.match(self.STATUS__NAME_RE, stdout.lstrip())
         for line in stdout.split("\n"):
             line = line.strip()
             if not line:
@@ -78,16 +78,23 @@ class GoogletestTestCaseParser:
             match = re.search(self.SOURCE_MESSAGE_RE, line)
             if not match:
                 continue
+            source_file = strip_source_prefix(match.group("source_file"))
+            # a timestamp in the prefix also looks like "file:line:"
+            if has_prefix and not os.path.isfile(source_file):
+                continue
             return (
-                TestCaseSource(
-                    match.group("source_file"), int(match.group("source_line"))
-                ),
+                TestCaseSource(source_file, int(match.group("source_line"))),
                 (match.group("message") or "").strip() or None,
             )
         return (None, None)
 
 
 class GoogletestTestRunner(TestRunnerBase):
+    # The first line is missing if there are no tests to run or in the brief mode
+    FINISHED_RE = (
+        r"Global test environment tear-down|"
+        r"\d+ tests? from \d+ test (suite|case)s? ran\."
+    )
     EXTRA_LIB_DEPS = ["google/googletest@^1.17.0"]
 
     def __init__(self, *args, **kwargs):
@@ -105,5 +112,5 @@ class GoogletestTestRunner(TestRunnerBase):
             if not self.options.verbose:
                 click.echo(test_case.humanize())
 
-        if "Global test environment tear-down" in line:
+        if re.search(self.FINISHED_RE, line):
             self.test_suite.on_finish()

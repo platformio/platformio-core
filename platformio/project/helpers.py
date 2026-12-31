@@ -131,11 +131,21 @@ def compute_project_checksum(config):
     return checksum.hexdigest()
 
 
-def load_build_metadata(project_dir, env_or_envs, cache=False, build_type=None):
+def load_build_metadata(
+    project_dir, env_or_envs, cache=False, build_type=None, cmd_ctx=None
+):
+    """
+    `cmd_ctx` is the context of the running command. The "test" build type needs it to
+    know which test is running.
+    """
     assert env_or_envs
     env_names = env_or_envs
     if not isinstance(env_names, list):
         env_names = [env_names]
+
+    # the cached metadata does not tell which test it belongs to
+    if build_type == "test":
+        cache = False
 
     with fs.cd(project_dir):
         result = _get_cached_build_metadata(env_names) if cache else {}
@@ -150,7 +160,7 @@ def load_build_metadata(project_dir, env_or_envs, cache=False, build_type=None):
         missed_env_names = set(env_names) - set(result.keys())
         if missed_env_names:
             result.update(
-                _load_build_metadata(project_dir, missed_env_names, build_type)
+                _load_build_metadata(project_dir, missed_env_names, build_type, cmd_ctx)
             )
 
     if not isinstance(env_or_envs, list) and env_or_envs in result:
@@ -162,20 +172,23 @@ def load_build_metadata(project_dir, env_or_envs, cache=False, build_type=None):
 load_project_ide_data = load_build_metadata
 
 
-def _load_build_metadata(project_dir, env_names, build_type=None):
+def _load_build_metadata(project_dir, env_names, build_type=None, cmd_ctx=None):
     # pylint: disable=import-outside-toplevel
     from platformio import app
     from platformio.run.cli import cli as cmd_run
 
     args = ["--project-dir", project_dir, "--target", "__idedata"]
+    project_conf = app.get_session_var("custom_project_conf")
+    if project_conf:
+        args.extend(["--project-conf", project_conf])
     if build_type == "debug":
         args.extend(["--target", "__debug"])
-    # if build_type == "test":
-    #     args.extend(["--target", "__test"])
+    if build_type == "test":
+        args.extend(["--target", "__test"])
     for name in env_names:
         args.extend(["-e", name])
     app.set_session_var("pause_telemetry", True)
-    result = CliRunner().invoke(cmd_run, args)
+    result = CliRunner().invoke(cmd_run, args, parent=cmd_ctx)
     app.set_session_var("pause_telemetry", False)
     if result.exit_code != 0 and not isinstance(
         result.exception, exception.ReturnErrorCode

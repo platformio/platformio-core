@@ -90,7 +90,9 @@ def platform_frameworks(query, json_output):
         search_data = json.dumps(framework)
         if query and query.lower() not in search_data.lower():
             continue
-        framework["homepage"] = "https://platformio.org/frameworks/" + framework["name"]
+        framework["homepage"] = (
+            "https://docs.piolabs.com/hardware/frameworks/" + framework["name"]
+        )
         framework["platforms"] = [
             platform["name"]
             for platform in _get_registry_platforms()

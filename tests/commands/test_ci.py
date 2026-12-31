@@ -12,12 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from os.path import isfile, join
+import os
 
 import pytest
 
 from platformio.commands.ci import cli as cmd_ci
-from platformio.package.commands.install import package_install_cmd
+
+SKETCH = """
+#include <Arduino.h>
+#if !defined(BOARD_HOST_ONE) && !defined(BOARD_HOST_TWO)
+#error "no board"
+#endif
+void setup() {}
+void loop() {}
+"""
 
 
 def test_ci_empty(clirunner):
@@ -26,180 +34,72 @@ def test_ci_empty(clirunner):
     assert "Invalid value: Missing argument 'src'" in result.output
 
 
-@pytest.mark.integration
 @pytest.mark.registry
-def test_ci_boards(clirunner, validate_cliresult):
-    result = clirunner.invoke(
-        cmd_ci,
-        [
-            join("examples", "wiring-blink", "src", "main.cpp"),
-            "-b",
-            "uno",
-            "-b",
-            "leonardo",
-        ],
-    )
+@pytest.mark.usefixtures("host_platform")
+def test_ci_boards(clirunner, validate_cliresult, tmp_path):
+    (tmp_path / "main.cpp").write_text(SKETCH)
+    build_dir = tmp_path / "build"
+    args = [str(tmp_path / "main.cpp"), "--build-dir", str(build_dir)]
+    result = clirunner.invoke(cmd_ci, args + ["-b", "host_one", "-b", "host_two"])
     validate_cliresult(result)
+    assert "board: host_one" in result.output
+    assert "board: host_two" in result.output
+    assert not build_dir.exists()
 
 
-@pytest.mark.integration
 @pytest.mark.registry
-def test_ci_build_dir(clirunner, tmpdir_factory, validate_cliresult):
-    build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
-    result = clirunner.invoke(
-        cmd_ci,
-        [
-            join("examples", "wiring-blink", "src", "main.cpp"),
-            "-b",
-            "uno",
-            "--build-dir",
-            build_dir,
-        ],
-    )
-    validate_cliresult(result)
-    assert not isfile(join(build_dir, "platformio.ini"))
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_ci_keep_build_dir(clirunner, tmpdir_factory, validate_cliresult):
-    build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
-    result = clirunner.invoke(
-        cmd_ci,
-        [
-            join("examples", "wiring-blink", "src", "main.cpp"),
-            "-b",
-            "uno",
-            "--build-dir",
-            build_dir,
-            "--keep-build-dir",
-        ],
-    )
-    validate_cliresult(result)
-    assert isfile(join(build_dir, "platformio.ini"))
-
-    # 2nd attempt
-    result = clirunner.invoke(
-        cmd_ci,
-        [
-            join("examples", "wiring-blink", "src", "main.cpp"),
-            "-b",
-            "metro",
-            "--build-dir",
-            build_dir,
-            "--keep-build-dir",
-        ],
-    )
-    validate_cliresult(result)
-
-    assert "board: uno" in result.output
-    assert "board: metro" in result.output
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_ci_keep_build_dir_single_src_dir(
-    clirunner, tmpdir_factory, validate_cliresult
-):
-    build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
-
-    # Run two times to detect possible "AlreadyExists" errors
-    for _ in range(2):
+@pytest.mark.usefixtures("host_platform")
+def test_ci_keep_build_dir(clirunner, validate_cliresult, tmp_path):
+    # an Arduino project split in two directories
+    for name in ("setup", "loop"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / (name + ".cpp")).write_text(
+            "#include <Arduino.h>\nvoid %s() {}\n" % name
+        )
+    build_dir = tmp_path / "build"
+    # two times, to detect possible "AlreadyExists" errors; the boards add up
+    for board in ("host_one", "host_two"):
         result = clirunner.invoke(
             cmd_ci,
-            [
-                join("examples", "wiring-blink", "src"),
-                "-b",
-                "uno",
-                "--build-dir",
-                build_dir,
-                "--keep-build-dir",
-            ],
+            [str(tmp_path / "setup"), str(tmp_path / "loop")]
+            + ["-b", board, "--build-dir", str(build_dir), "--keep-build-dir"],
         )
         validate_cliresult(result)
+        assert (build_dir / "platformio.ini").is_file()
+    assert "board: host_one" in result.output
+    assert "board: host_two" in result.output
 
 
-@pytest.mark.integration
 @pytest.mark.registry
-def test_ci_keep_build_dir_nested_src_dirs(
-    clirunner, tmpdir_factory, validate_cliresult
-):
-    build_dir = str(tmpdir_factory.mktemp("ci_build_dir"))
+def test_ci_project_conf(clirunner, validate_cliresult, tmp_path):
+    lib_dir = tmp_path / "mylib"
+    src_dir = tmp_path / "mysrc"
+    lib_dir.mkdir()
+    src_dir.mkdir()
+    (lib_dir / "mylib.h").write_text("#define MYLIB 1\n")
+    (src_dir / "main.c").write_text("#include <mylib.h>\nint main() { return 0; }\n")
+    (src_dir / "broken.c").write_text("#error excluded\n")
+    project_conf = tmp_path / "custom.ini"
+    # the build uses its own directories, not those of the project
+    project_conf.write_text("""
+[platformio]
+src_dir = other
 
-    # Split default Arduino project in two parts
-    src_dir1 = tmpdir_factory.mktemp("src_1")
-    src_dir1.join("src1.cpp").write("""
-#include <Arduino.h>
-void setup() {}
+[env:first]
+platform = native
+
+[env:second]
+platform = unknown
 """)
-
-    src_dir2 = tmpdir_factory.mktemp("src_2")
-    src_dir2.join("src2.cpp").write("""
-#include <Arduino.h>
-void loop() {}
-""")
-
-    src_dir1 = str(src_dir1)
-    src_dir2 = str(src_dir2)
-
-    # Run two times to detect possible "AlreadyExists" errors
-    for _ in range(2):
-        result = clirunner.invoke(
-            cmd_ci,
-            [
-                src_dir1,
-                src_dir2,
-                "-b",
-                "teensy40",
-                "--build-dir",
-                build_dir,
-                "--keep-build-dir",
-            ],
-        )
-
-        validate_cliresult(result)
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_ci_project_conf(clirunner, validate_cliresult):
-    project_dir = join("examples", "wiring-blink")
+    build_dir = tmp_path / "build"
     result = clirunner.invoke(
         cmd_ci,
-        [
-            join(project_dir, "src", "main.cpp"),
-            "--project-conf",
-            join(project_dir, "platformio.ini"),
-        ],
+        [str(src_dir), "-l", str(lib_dir), "-c", str(project_conf), "-e", "first"]
+        + ["--exclude", os.path.join("src", "broken.c")]
+        + ["--build-dir", str(build_dir), "--keep-build-dir"],
     )
     validate_cliresult(result)
-    assert "uno" in result.output
-
-
-@pytest.mark.integration
-@pytest.mark.registry
-def test_ci_lib_and_board(clirunner, tmpdir_factory, validate_cliresult):
-    storage_dir = str(tmpdir_factory.mktemp("lib"))
-    result = clirunner.invoke(
-        package_install_cmd,
-        ["--global", "--storage-dir", storage_dir, "--library", "1"],
-    )
-    validate_cliresult(result)
-
-    result = clirunner.invoke(
-        cmd_ci,
-        [
-            join(
-                storage_dir,
-                "OneWire",
-                "examples",
-                "DS2408_Switch",
-                "DS2408_Switch.ino",
-            ),
-            "-l",
-            join(storage_dir, "OneWire"),
-            "-b",
-            "uno",
-        ],
-    )
-    validate_cliresult(result)
+    assert "platform: native" in result.output
+    # one directory of sources is copied as "src"
+    assert (build_dir / "src" / "main.c").is_file()
+    assert "src_dir" not in (build_dir / "platformio.ini").read_text()

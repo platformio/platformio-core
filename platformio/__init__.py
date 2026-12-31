@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-VERSION = (6, 3, "0a2")
+VERSION = (7, 0, "0a1")
 __version__ = ".".join([str(s) for s in VERSION])
 
 __title__ = "platformio"
@@ -23,7 +23,7 @@ __description__ = (
     "declarative principles, test-driven methodologies, and "
     "modern toolchains for unrivaled success."
 )
-__url__ = "https://platformio.org"
+__url__ = "https://piolabs.com"
 
 __author__ = "PlatformIO Labs"
 __email__ = "contact@piolabs.com"
@@ -33,8 +33,8 @@ __copyright__ = "Copyright 2014-present PlatformIO Labs"
 
 __accounts_api__ = "https://api.accounts.piolabs.com"
 __registry_mirror_hosts__ = [
-    "registry.platformio.org",
-    "registry.nm1.platformio.org",
+    "registry.piolabs.com",
+    "registry.nm1.piolabs.com",
 ]
 __pioremote_endpoint__ = "ssl:host=remote.platformio.org:port=4413"
 

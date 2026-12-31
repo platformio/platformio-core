@@ -22,7 +22,12 @@ import semantic_version
 from platformio import __version__, app, exception, fs, telemetry
 from platformio.cache import cleanup_content_cache
 from platformio.cli import PlatformioCLI
-from platformio.commands.upgrade import get_latest_version
+from platformio.commands.upgrade import (
+    get_homebrew_upgrade_command,
+    get_latest_version,
+    is_develop_version,
+    is_homebrew_install,
+)
 from platformio.http import HTTPClientError, InternetConnectionError, ensure_internet_on
 from platformio.package.manager.core import update_core_packages
 from platformio.package.version import pepver_to_semver
@@ -244,8 +249,12 @@ def check_platformio_upgrade():
         fg="yellow",
         nl=False,
     )
-    if os.path.join("Cellar", "platformio") in fs.get_source_dir():
-        click.secho("brew update && brew upgrade", fg="cyan", nl=False)
+    if is_homebrew_install():
+        click.secho(
+            get_homebrew_upgrade_command(to_develop=is_develop_version()),
+            fg="cyan",
+            nl=False,
+        )
         click.secho("` command.", fg="yellow")
     else:
         click.secho("platformio upgrade", fg="cyan", nl=False)
