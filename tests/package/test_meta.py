@@ -184,6 +184,21 @@ def test_spec_vcs_urls():
     )
 
 
+def test_spec_name_with_dots_from_uri():
+    assert PackageSpec("https://github.com/socketio/socket.io-client-cpp.git") == (
+        PackageSpec(
+            name="socket.io-client-cpp",
+            uri="git+https://github.com/socketio/socket.io-client-cpp.git",
+        )
+    )
+    assert PackageSpec("https://github.com/user/my.lib") == PackageSpec(
+        name="my.lib", uri="git+https://github.com/user/my.lib"
+    )
+    assert PackageSpec("https://example.com/lib-1.2.3.tar.gz") == PackageSpec(
+        name="lib-1.2.3", uri="https://example.com/lib-1.2.3.tar.gz"
+    )
+
+
 def test_spec_as_dict():
     assert not jsondiff.diff(
         PackageSpec("bob/foo@1.2.3").as_dict(),
