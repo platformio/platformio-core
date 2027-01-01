@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or help with using PlatformIO
+    url: https://community.platformio.org
+    about: This issue tracker is not the place for questions. Ask in the Community Forums.
+  - name: PlatformIO IDE for VSCode
+    url: https://github.com/platformio/platformio-vscode-ide/issues
+    about: Issues related to PlatformIO IDE for VSCode go to its own repository.
+  - name: Development platform or board
+    url: https://github.com/topics/platformio-platform
+    about: Building, uploading, adding new boards, etc. are handled in the repository of the related development platform.
