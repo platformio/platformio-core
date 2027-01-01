@@ -108,17 +108,37 @@ def compute_project_checksum(config):
 
     # project file structure
     check_suffixes = (".c", ".cc", ".cpp", ".h", ".hpp", ".s", ".S")
+    src_dir = config.get("platformio", "src_dir")
+    src_dir_real = os.path.normcase(os.path.realpath(src_dir))
+    uses_arduino = any(
+        "arduino" in config.get(f"env:{env}", "framework", []) for env in config.envs()
+    )
     for d in (
         config.get("platformio", "include_dir"),
-        config.get("platformio", "src_dir"),
+        src_dir,
         config.get("platformio", "lib_dir"),
     ):
         if not os.path.isdir(d):
             continue
         chunks = []
         for root, _, files in os.walk(d):
+            # Match FindInoNodes and InoToCPPConverter.process: only real
+            # sketches at the source root can produce these temporary files.
+            generated_cpp = (
+                {
+                    os.path.normcase(re.sub(r"[\"\'\;]+", "", f) + ".cpp")
+                    for f in files
+                    if os.path.normcase(f).endswith((".ino", ".pde"))
+                    and os.path.isfile(os.path.join(root, f))
+                }
+                if uses_arduino
+                and os.path.normcase(os.path.realpath(root)) == src_dir_real
+                else set()
+            )
             for f in files:
                 path = os.path.join(root, f)
+                if os.path.normcase(f) in generated_cpp:
+                    continue
                 if path.endswith(check_suffixes):
                     chunks.append(path)
         if not chunks:
