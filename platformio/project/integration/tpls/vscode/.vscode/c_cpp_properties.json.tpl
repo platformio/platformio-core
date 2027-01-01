@@ -1,3 +1,4 @@
+% import json
 % import os
 % import platform
 %
@@ -17,7 +18,7 @@
 % }
 %
 % def _escape(text):
-%   return to_unix_path(text).replace('"', '\\"')
+%   return json.dumps(to_unix_path(text), ensure_ascii=False)[1:-1]
 % end
 %
 % def filter_args(args, allowed, ignore=None):
