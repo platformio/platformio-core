@@ -97,9 +97,14 @@ class TARArchiver(BaseArchiver):
         return item.islnk() or item.issym()
 
     def is_bad_link(self, item, base):
-        return not self.resolve_path(
+        base = self.resolve_path(base)
+        target = self.resolve_path(
             os.path.join(os.path.join(base, os.path.dirname(item.name)), item.linkname)
-        ).startswith(base)
+        )
+        try:
+            return os.path.commonpath([base, target]) != base
+        except ValueError:
+            return True
 
     def extract_item(self, item, dest_dir, **kwargs):
         if sys.version_info >= (3, 12):
