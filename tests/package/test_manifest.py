@@ -918,3 +918,21 @@ def test_broken_schemas(fake_registry):  # pylint: disable=unused-argument
     # invalid package name
     with pytest.raises(ManifestValidationError, match="are not allowed"):
         ManifestSchema().load_manifest(dict(name="C/C++ :library", version="1.2.3"))
+
+
+def test_manifest_type_from_uri_ignores_query_and_fragment():
+    assert (
+        parser.ManifestFileType.from_uri("https://host.example/platform.json")
+        == parser.ManifestFileType.PLATFORM_JSON
+    )
+    assert (
+        parser.ManifestFileType.from_uri(
+            "https://host.example/platform.json?download=1"
+        )
+        == parser.ManifestFileType.PLATFORM_JSON
+    )
+    assert (
+        parser.ManifestFileType.from_uri("https://host.example/library.json?a=1#frag")
+        == parser.ManifestFileType.LIBRARY_JSON
+    )
+    assert parser.ManifestFileType.from_uri("https://host.example/x.json?a=1") is None
