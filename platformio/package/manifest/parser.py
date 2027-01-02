@@ -40,6 +40,8 @@ class ManifestFileType:
 
     @classmethod
     def from_uri(cls, uri):
+        if "://" in uri:
+            uri = urlparse(uri).path
         for t in sorted(cls.items().values()):
             if uri.endswith(t):
                 return t
